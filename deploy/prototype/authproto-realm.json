@@ -1,0 +1,29 @@
+{
+  "realm": "authproto",
+  "enabled": true,
+  "organizationsEnabled": true,
+  "registrationAllowed": false,
+  "verifyEmail": false,
+  "sslRequired": "none",
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@authproto.test",
+    "auth": "false",
+    "ssl": "false",
+    "starttls": "false"
+  },
+  "clients": [
+    {
+      "clientId": "proto-client",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["http://localhost:18999/*"],
+      "webOrigins": ["+"],
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "basic", "email"],
+      "optionalClientScopes": ["organization", "address", "phone", "offline_access", "microprofile-jwt"]
+    }
+  ]
+}
