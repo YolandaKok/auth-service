@@ -1,4 +1,4 @@
-package io.github.yolandakok.authservice.authz.web;
+package io.github.yolandakok.authservice.authz.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -11,9 +11,9 @@ import org.springframework.context.annotation.Configuration;
  * Swagger / OpenAPI description of the authz-service API.
  */
 @Configuration
-class OpenApiConfig {
+public class OpenApiConfig {
 
-    static final String BEARER_SCHEME = "bearerAuth";
+    public static final String BEARER_SCHEME = "bearerAuth";
 
     @Bean
     OpenAPI authzServiceOpenApi() {

@@ -1,8 +1,5 @@
-package io.github.yolandakok.authservice.authz.web;
+package io.github.yolandakok.authservice.authz.exception;
 
-import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
-import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
-import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;

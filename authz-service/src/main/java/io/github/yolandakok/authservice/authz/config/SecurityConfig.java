@@ -1,4 +1,4 @@
-package io.github.yolandakok.authservice.authz.web;
+package io.github.yolandakok.authservice.authz.config;
 
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakRealmRoleConverter;
 import org.springframework.context.annotation.Bean;

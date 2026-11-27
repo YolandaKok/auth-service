@@ -1,5 +1,6 @@
 package io.github.yolandakok.authservice.authz.web;
 
+import io.github.yolandakok.authservice.authz.config.OpenApiConfig;
 import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
 import io.github.yolandakok.authservice.authz.service.TenantService;

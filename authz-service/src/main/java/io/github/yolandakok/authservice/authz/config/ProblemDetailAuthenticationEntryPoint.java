@@ -1,5 +1,6 @@
-package io.github.yolandakok.authservice.authz.web;
+package io.github.yolandakok.authservice.authz.config;
 
+import io.github.yolandakok.authservice.authz.exception.ProblemDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
