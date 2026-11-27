@@ -109,6 +109,18 @@ class KeycloakClientIntegrationTest {
     }
 
     @Test
+    void deletesAUserAndIgnoresAnUnknownOne() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org for user delete");
+        String subject = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Temp-" + UUID.randomUUID());
+
+        client.deleteUser(subject);
+
+        assertThatThrownBy(() -> adminGet("/admin/realms/" + REALM + "/users/" + subject, Map.class))
+                .isInstanceOf(HttpClientErrorException.NotFound.class);
+        assertThatCode(() -> client.deleteUser(subject)).doesNotThrowAnyException();
+    }
+
+    @Test
     void reportsKeycloakFailuresWithoutKeycloakText() {
         RestKeycloakClient wrongSecret = clientFor(baseUrl, "wrong-" + UUID.randomUUID());
         RestKeycloakClient unreachable = clientFor("http://localhost:1", CLIENT_SECRET);

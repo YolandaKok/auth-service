@@ -1,0 +1,172 @@
+package io.github.yolandakok.authservice.authz.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
+import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakUserAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.mapper.TenantMapperImpl;
+import io.github.yolandakok.authservice.authz.model.Tenant;
+import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
+import io.github.yolandakok.authservice.authz.repository.TenantRepository;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+
+@ExtendWith(MockitoExtension.class)
+class TenantServiceTest {
+
+    private static final String ORGANIZATION_ID = "org-1";
+    private static final String PASSWORD = "Temporary-Password-1234";
+    private static final UUID SUBJECT = UUID.randomUUID();
+
+    @Mock
+    private TenantRepository tenantRepository;
+    @Mock
+    private AppUserRepository appUserRepository;
+    @Mock
+    private KeycloakClient keycloakClient;
+    @Mock
+    private TemporaryPasswordGenerator passwordGenerator;
+
+    private TenantService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new TenantService(
+                tenantRepository, appUserRepository, keycloakClient, passwordGenerator, new TenantMapperImpl());
+    }
+
+    @Test
+    void createsTheTenantTheOrganizationAndTheInitialAdmin() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), eq("Acme"))).thenReturn(ORGANIZATION_ID);
+        when(keycloakClient.createMemberWithTemporaryPassword(ORGANIZATION_ID, "dana@acme.test", PASSWORD))
+                .thenReturn(SUBJECT.toString());
+        when(tenantRepository.saveAndFlush(any(Tenant.class))).thenAnswer(call -> call.getArgument(0));
+
+        CreatedTenantResponse response = service.createTenant(new CreateTenantRequest("  Acme ", " Dana@Acme.TEST "));
+
+        ArgumentCaptor<String> alias = ArgumentCaptor.forClass(String.class);
+        verify(keycloakClient).createOrganization(alias.capture(), eq("Acme"));
+        assertThat(alias.getValue()).isEqualTo(response.id().toString());
+        ArgumentCaptor<Tenant> tenant = ArgumentCaptor.forClass(Tenant.class);
+        verify(tenantRepository).saveAndFlush(tenant.capture());
+        assertThat(tenant.getValue().getId()).isEqualTo(response.id());
+        assertThat(tenant.getValue().getKeycloakOrganizationId()).isEqualTo(ORGANIZATION_ID);
+        verify(appUserRepository).saveInitialTenantAdmin(response.id(), SUBJECT, "dana@acme.test");
+        assertThat(response.name()).isEqualTo("Acme");
+        assertThat(response.adminEmail()).isEqualTo("dana@acme.test");
+        assertThat(response.temporaryPassword()).isEqualTo(PASSWORD);
+        verify(keycloakClient, never()).deleteOrganization(anyString());
+        verify(keycloakClient, never()).deleteUser(anyString());
+    }
+
+    @Test
+    void rejectsATakenNameBeforeCallingKeycloak() {
+        when(tenantRepository.existsByNameIgnoreCase("Acme")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isInstanceOf(TenantNameAlreadyExistsException.class);
+
+        verifyNoInteractions(keycloakClient, appUserRepository);
+    }
+
+    @Test
+    void rejectsAnExistingAdminAndRemovesTheOrganization() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
+        when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
+                .thenThrow(new KeycloakUserAlreadyExistsException());
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isInstanceOf(TenantAdminAlreadyExistsException.class);
+
+        verify(keycloakClient).deleteOrganization(ORGANIZATION_ID);
+        verify(keycloakClient, never()).deleteUser(anyString());
+        verify(tenantRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void reportsAnUnavailableKeycloakWithoutCreatingRows() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), anyString()))
+                .thenThrow(new KeycloakUnavailableException("create organization", new RuntimeException("secret detail")));
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isInstanceOf(TenantProvisioningException.class)
+                .hasMessage("Tenant provisioning failed");
+
+        verify(keycloakClient, never()).deleteOrganization(anyString());
+        verify(tenantRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void removesTheOrganizationWhenCreatingTheUserFails() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
+        when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
+                .thenThrow(new KeycloakUnavailableException("create user", new RuntimeException()));
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isInstanceOf(TenantProvisioningException.class);
+
+        verify(keycloakClient).deleteOrganization(ORGANIZATION_ID);
+        verify(keycloakClient, never()).deleteUser(anyString());
+    }
+
+    @Test
+    void removesTheUserAndTheOrganizationWhenTheDatabaseFails() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
+        when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
+                .thenReturn(SUBJECT.toString());
+        DataIntegrityViolationException databaseFailure = new DataIntegrityViolationException("constraint");
+        when(tenantRepository.saveAndFlush(any(Tenant.class))).thenThrow(databaseFailure);
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isSameAs(databaseFailure);
+
+        verify(keycloakClient).deleteUser(SUBJECT.toString());
+        verify(keycloakClient).deleteOrganization(ORGANIZATION_ID);
+    }
+
+    @Test
+    void theOriginalFailureSurvivesAFailingCleanup() {
+        givenFreeNameAndPassword();
+        when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
+        when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
+                .thenReturn(SUBJECT.toString());
+        DataIntegrityViolationException databaseFailure = new DataIntegrityViolationException("constraint");
+        when(tenantRepository.saveAndFlush(any(Tenant.class))).thenThrow(databaseFailure);
+        doThrow(new IllegalStateException("cleanup user")).when(keycloakClient).deleteUser(anyString());
+        doThrow(new IllegalStateException("cleanup organization")).when(keycloakClient).deleteOrganization(anyString());
+
+        assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
+                .isSameAs(databaseFailure);
+
+        verify(keycloakClient).deleteUser(SUBJECT.toString());
+        verify(keycloakClient).deleteOrganization(ORGANIZATION_ID);
+    }
+
+    private void givenFreeNameAndPassword() {
+        when(tenantRepository.existsByNameIgnoreCase(anyString())).thenReturn(false);
+        when(passwordGenerator.generate()).thenReturn(PASSWORD);
+    }
+}

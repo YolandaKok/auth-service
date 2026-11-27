@@ -26,4 +26,11 @@ public interface KeycloakClient {
      * @throws KeycloakUnavailableException       if Keycloak cannot be reached or rejects the call
      */
     String createMemberWithTemporaryPassword(String organizationId, String email, String temporaryPassword);
+
+    /**
+     * Deletes a user; an unknown id is a no-op. Deleting an organization does not delete its users.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    void deleteUser(String userId);
 }

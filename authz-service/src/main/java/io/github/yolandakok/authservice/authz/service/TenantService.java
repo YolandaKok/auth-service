@@ -1,0 +1,93 @@
+package io.github.yolandakok.authservice.authz.service;
+
+import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
+import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.keycloak.KeycloakUserAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.mapper.TenantMapper;
+import io.github.yolandakok.authservice.authz.model.Tenant;
+import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
+import io.github.yolandakok.authservice.authz.repository.TenantRepository;
+import java.util.Locale;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class TenantService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TenantService.class);
+
+    private final TenantRepository tenantRepository;
+    private final AppUserRepository appUserRepository;
+    private final KeycloakClient keycloakClient;
+    private final TemporaryPasswordGenerator passwordGenerator;
+    private final TenantMapper tenantMapper;
+
+    public TenantService(TenantRepository tenantRepository, AppUserRepository appUserRepository,
+            KeycloakClient keycloakClient, TemporaryPasswordGenerator passwordGenerator, TenantMapper tenantMapper) {
+        this.tenantRepository = tenantRepository;
+        this.appUserRepository = appUserRepository;
+        this.keycloakClient = keycloakClient;
+        this.passwordGenerator = passwordGenerator;
+        this.tenantMapper = tenantMapper;
+    }
+
+    /**
+     * Creates a tenant, its Keycloak organization and its initial Tenant Admin. If any step after the organization
+     * exists fails, the Keycloak objects already created are deleted best-effort and the transaction rolls back.
+     */
+    @Transactional
+    public CreatedTenantResponse createTenant(CreateTenantRequest request) {
+        String name = request.name().trim();
+        String adminEmail = request.adminEmail().trim().toLowerCase(Locale.ROOT);
+        if (tenantRepository.existsByNameIgnoreCase(name)) {
+            throw new TenantNameAlreadyExistsException();
+        }
+
+        UUID tenantId = UUID.randomUUID();
+        String temporaryPassword = passwordGenerator.generate();
+        String organizationId = null;
+        String userId = null;
+        try {
+            organizationId = keycloakClient.createOrganization(tenantId.toString(), name);
+            userId = keycloakClient.createMemberWithTemporaryPassword(organizationId, adminEmail, temporaryPassword);
+            Tenant tenant = tenantRepository.saveAndFlush(new Tenant(tenantId, name, organizationId));
+            appUserRepository.saveInitialTenantAdmin(tenantId, UUID.fromString(userId), adminEmail);
+            return tenantMapper.toResponse(tenant, adminEmail, temporaryPassword);
+        } catch (RuntimeException failure) {
+            compensate(tenantId, userId, organizationId);
+            throw translate(failure);
+        }
+    }
+
+    private void compensate(UUID tenantId, String userId, String organizationId) {
+        if (userId != null) {
+            try {
+                keycloakClient.deleteUser(userId);
+            } catch (RuntimeException ignored) {
+                LOG.warn("Could not delete the Keycloak user of failed tenant {}", tenantId);
+            }
+        }
+        if (organizationId != null) {
+            try {
+                keycloakClient.deleteOrganization(organizationId);
+            } catch (RuntimeException ignored) {
+                LOG.warn("Could not delete the Keycloak organization of failed tenant {}", tenantId);
+            }
+        }
+    }
+
+    private static RuntimeException translate(RuntimeException failure) {
+        if (failure instanceof KeycloakUserAlreadyExistsException) {
+            return new TenantAdminAlreadyExistsException();
+        }
+        if (failure instanceof KeycloakUnavailableException) {
+            return new TenantProvisioningException(failure);
+        }
+        return failure;
+    }
+}
