@@ -1,0 +1,52 @@
+<!-- bmad:context -->
+<!-- Verified 2026-11-26 against 87e39d6. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+
+## auth-service
+
+Reference implementation of multi-tenant role-based authorization on Keycloak 26.8.2 (Organizations), Spring Boot 4.2.0 and Spring Security, with a React/Redux admin UI. Planning (PRD, architecture spine AD-1..AD-15, UX spines, epics, stories, `sprint-status.yaml`) lives in `_bmad-output/`, which is gitignored and local only.
+
+## Policy
+
+- Never push to `develop` or `main`; work on `feature/<story-key>` branches from `develop` and open PRs to `develop`.
+- Use conventional commits (`feat:`, `fix:`, `chore:`).
+- Reply to the user in Greek; write code, comments, docs and commit messages in English.
+- Never modify `_bmad/` or `.claude/skills/` (BMad tooling).
+- Never commit secrets; configuration comes from environment variables. Never log tokens, log tenant ID and subject instead.
+
+## Where things are
+
+- Build contract: `_bmad-output/planning-artifacts/architecture/architecture-auth-service-2026-11-26/ARCHITECTURE-SPINE.md`; stories in `_bmad-output/implementation-artifacts/<N-M-slug>.md`, status in `sprint-status.yaml`.
+- Keycloak prototype and its findings: `deploy/prototype/README.md`.
+
+## Running and verifying
+
+- Java 25 is required; Maven 3.9.9 comes from the wrapper. Build and test: `./mvnw verify` at the root (the authz-service test uses Testcontainers, so Docker must be running).
+- This machine has Java 17, so build inside Docker instead: `docker run --rm -v "$PWD":/w -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /w eclipse-temurin:25-jdk ./mvnw -B verify` (add `-v authsvc-m2:/root/.m2` to cache dependencies). Without the host override, Testcontainers cannot reach Ryuk on Docker Desktop.
+- Keycloak prototype: `docker compose -f deploy/prototype/docker-compose.yml up -d`, then `bash deploy/prototype/verify.sh`, then `... down -v`. Host ports 18080 and 18025, because 8081 is taken by other containers here.
+- Product stack: `cp deploy/.env.example deploy/.env` (gitignored; compose refuses to start without it), then `docker compose -f deploy/docker-compose.yml up -d --build --wait`, check `curl -s 127.0.0.1:18081/actuator/health`, and `... down -v` to stop. Host ports (loopback): Postgres 15432, Keycloak 18180, authz-service 18081, SonarQube 19000.
+
+## Conventions that differ from defaults
+
+- The tenant comes only from the verified JWT organization claim; no endpoint accepts a tenant or user ID that selects the acting tenant. Unresolvable tenant means deny.
+- Only repositories apply `tenant_id` filters, taking the tenant from `TenantContext`. Never filter by tenant in services or controllers.
+- Only authz-service talks to Keycloak administration, through the `KeycloakClient` interface. Never call the Admin API from elsewhere.
+- Effective permissions come from the one function in `HierarchyService`. Never recompute them elsewhere, and the UI never computes permissions.
+- Schema changes only through Flyway migrations. Errors are RFC 9457 problem details.
+- Every tenant-scoped API needs an automated cross-tenant negative test.
+
+## Known pitfalls
+
+- Keycloak emits the `organization` claim only when the `organization` scope is requested explicitly, and as an array of aliases.
+- Keycloak allows one user in several organizations, and linking an IdP defaults to `autoMembership=true`. The service must enforce one tenant and set auto-membership off.
+- Invitation links are single-use; "Action expired" after clicking means it was already consumed.
+
+<!-- /bmad:context -->
+
+## Spring Boot conventions
+
+- No hardcoded configuration values (URLs, realms, client IDs, timeouts, limits, feature flags). Define each in `application.properties` and inject it through `@Validated` `@ConfigurationProperties` classes (or `@Value` for a single value), so a missing or invalid value fails at startup. Environment-specific values use `${ENV_VAR:default}`; secrets use `${ENV_VAR}` with no default. Keycloak realm, client and admin properties are bound and read only in the `keycloak` package; the one exception is the resource server issuer URI in Spring's own `spring.security.oauth2.resourceserver.jwt.issuer-uri`.
+- In `authz-service`, use the packages named in the architecture spine: `web` (REST controllers plus security config, the global exception handler and the request-logging filter), `service` (including domain exceptions), `repository`, `model` (JPA entities) and `keycloak`, plus `dto` (request and response records) and `mapper` (MapStruct mappers). Controllers call services, services call repositories, and only repositories touch the database. Do not create `controller` or `entity` packages. `demo-app` never has a `keycloak` package.
+- Never return a JPA entity from a controller or accept one as a request body. Controllers take and return DTOs, and MapStruct mappers (`@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)`) in the `mapper` package convert between entities and DTOs. Do not write mapping code by hand. Request DTOs never carry a tenant ID, and mappers ignore the entity's `tenantId`, which the repository sets from `TenantContext`.
+- Handle errors in one `@RestControllerAdvice` global exception handler that extends `ResponseEntityExceptionHandler` and returns RFC 9457 `ProblemDetail` responses. The security `AuthenticationEntryPoint` and `AccessDeniedHandler` also write `ProblemDetail`, so 401 and 403 responses (including an unresolvable tenant) have the same shape. Controllers do not catch exceptions or build error responses themselves. `detail` never contains exception messages or stack traces, and never reveals that a resource exists in another tenant.
+- Repository lookups that may find nothing return `Optional`. Services resolve them with `orElseThrow(...)` using a domain exception that the global handler maps, and never call `Optional.get()` or return `null`.
+- Log every HTTP request and response at `DEBUG` level (method, path without query string, status, duration, tenant ID and subject) through a single filter that runs after the Spring Security filter chain, so tenant and subject are resolved; log them as `anonymous` when they are not. The level is set in `application.properties`. Never log headers, cookies, tokens, query strings or request and response bodies.

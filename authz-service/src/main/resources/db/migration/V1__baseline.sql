@@ -1,0 +1,2 @@
+-- Baseline migration for authz-service.
+-- Flyway owns the schema from day one; domain tables arrive in later stories (1.4 onwards).
