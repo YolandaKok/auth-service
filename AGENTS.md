@@ -20,9 +20,10 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 
 ## Running and verifying
 
-- Java 25 and Maven 3.9.9 are required; the machine has Java 17, so `mvn` fails until upgraded. Test: `mvn verify` at the root (TODO: confirm once Story 1.2 lands).
+- Java 25 is required; Maven 3.9.9 comes from the wrapper. Build and test: `./mvnw verify` at the root (the authz-service test uses Testcontainers, so Docker must be running).
+- This machine has Java 17, so build inside Docker instead: `docker run --rm -v "$PWD":/w -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /w eclipse-temurin:25-jdk ./mvnw -B verify` (add `-v authsvc-m2:/root/.m2` to cache dependencies). Without the host override, Testcontainers cannot reach Ryuk on Docker Desktop.
 - Keycloak prototype: `docker compose -f deploy/prototype/docker-compose.yml up -d`, then `bash deploy/prototype/verify.sh`, then `... down -v`. Host ports 18080 and 18025, because 8081 is taken by other containers here.
-- Product stack: `docker compose up` in `deploy/` (TODO: does not exist until Story 1.2).
+- Product stack: `cp deploy/.env.example deploy/.env` (gitignored; compose refuses to start without it), then `docker compose -f deploy/docker-compose.yml up -d --build --wait`, check `curl -s 127.0.0.1:18081/actuator/health`, and `... down -v` to stop. Host ports (loopback): Postgres 15432, Keycloak 18180, authz-service 18081, SonarQube 19000.
 
 ## Conventions that differ from defaults
 
