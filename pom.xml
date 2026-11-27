@@ -27,7 +27,18 @@
         <java.version>25</java.version>
         <!-- Not managed by the Spring Boot BOM -->
         <mapstruct.version>1.6.3</mapstruct.version>
+        <rest-assured.version>6.3.0</rest-assured.version>
     </properties>
+
+    <profiles>
+        <!-- Smoke tests need a running Compose stack, so they are opt-in: ./mvnw -Psmoke -pl smoke-tests verify -->
+        <profile>
+            <id>smoke</id>
+            <modules>
+                <module>smoke-tests</module>
+            </modules>
+        </profile>
+    </profiles>
 
     <dependencyManagement>
         <dependencies>
@@ -35,6 +46,11 @@
                 <groupId>org.mapstruct</groupId>
                 <artifactId>mapstruct</artifactId>
                 <version>${mapstruct.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.rest-assured</groupId>
+                <artifactId>rest-assured</artifactId>
+                <version>${rest-assured.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

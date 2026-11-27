@@ -1,0 +1,9 @@
+{
+  "name": "admin-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Placeholder until Story 1.7 scaffolds the React admin UI.",
+  "scripts": {
+    "build": "node -e \"console.log('admin-ui placeholder: nothing to build yet')\""
+  }
+}

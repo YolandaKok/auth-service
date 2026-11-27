@@ -18,10 +18,13 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 - Build contract: `_bmad-output/planning-artifacts/architecture/architecture-auth-service-2026-11-26/ARCHITECTURE-SPINE.md`; stories in `_bmad-output/implementation-artifacts/<N-M-slug>.md`, status in `sprint-status.yaml`.
 - Keycloak prototype and its findings: `deploy/prototype/README.md`.
 
+## Backend Rules
+
 ## Running and verifying
 
 - Java 25 is required; Maven 3.9.9 comes from the wrapper. Build and test: `./mvnw verify` at the root (the authz-service test uses Testcontainers, so Docker must be running).
 - This machine has Java 17, so build inside Docker instead: `docker run --rm -v "$PWD":/w -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /w eclipse-temurin:25-jdk ./mvnw -B verify` (add `-v authsvc-m2:/root/.m2` to cache dependencies). Without the host override, Testcontainers cannot reach Ryuk on Docker Desktop.
+- Smoke tests (need the product stack running): `SMOKE_BASE_URL=http://127.0.0.1:18081 ./mvnw -B -Psmoke -pl smoke-tests verify`. The `smoke` profile keeps them out of the default build. CI runs the same on every pull request and on `main` (`.github/workflows/`).
 - Keycloak prototype: `docker compose -f deploy/prototype/docker-compose.yml up -d`, then `bash deploy/prototype/verify.sh`, then `... down -v`. Host ports 18080 and 18025, because 8081 is taken by other containers here.
 - Product stack: `cp deploy/.env.example deploy/.env` (gitignored; compose refuses to start without it), then `docker compose -f deploy/docker-compose.yml up -d --build --wait`, check `curl -s 127.0.0.1:18081/actuator/health`, and `... down -v` to stop. Host ports (loopback): Postgres 15432, Keycloak 18180, authz-service 18081, SonarQube 19000.
 
@@ -50,3 +53,65 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 - Handle errors in one `@RestControllerAdvice` global exception handler that extends `ResponseEntityExceptionHandler` and returns RFC 9457 `ProblemDetail` responses. The security `AuthenticationEntryPoint` and `AccessDeniedHandler` also write `ProblemDetail`, so 401 and 403 responses (including an unresolvable tenant) have the same shape. Controllers do not catch exceptions or build error responses themselves. `detail` never contains exception messages or stack traces, and never reveals that a resource exists in another tenant.
 - Repository lookups that may find nothing return `Optional`. Services resolve them with `orElseThrow(...)` using a domain exception that the global handler maps, and never call `Optional.get()` or return `null`.
 - Log every HTTP request and response at `DEBUG` level (method, path without query string, status, duration, tenant ID and subject) through a single filter that runs after the Spring Security filter chain, so tenant and subject are resolved; log them as `anonymous` when they are not. The level is set in `application.properties`. Never log headers, cookies, tokens, query strings or request and response bodies.
+
+## Frontend Rules
+
+This file provides architectural rules, coding standards, and conventions for AI coding agents working on this React repository.
+
+## 1. Tech Stack & Core Libraries
+* **Framework:** React (Functional Components, Hooks, TypeScript)
+* **UI Library:** Material UI (MUI v5/v6) with Emotion (`@emotion/react`, `@emotion/styled`)
+* **Routing:** React Router (`react-router-dom` v6+)
+* **State Management:** Redux Toolkit (`@reduxjs/toolkit`, `react-redux`)
+
+## 2. Project Structure
+Maintain a feature-based folder architecture:
+```text
+src/
+├── app/                 # Redux store setup, root reducer, typed hooks (useAppDispatch, useAppSelector)
+├── components/          # Shared, reusable UI components (buttons, modals, layout wrappers)
+├── features/            # Feature-specific modules (slices, API calls, feature components)
+│   └── [featureName]/
+│       ├── components/  # Components specific to this feature
+│       ├── [feature]Slice.ts
+│       └── [feature]Types.ts
+├── hooks/               # Custom global React hooks
+├── layouts/             # Page layouts (MainLayout, AuthLayout)
+├── pages/               # Route-level page components
+├── routes/              # Router configuration and protected route guards
+├── theme/               # MUI theme configuration, palette, typography, component overrides
+└── utils/               # Helper functions, constants, formatters
+```
+
+## 3. Material UI (MUI) Guidelines
+* **Styling Approach:** Use the `sx` prop for one-off component styles and `styled()` from `@mui/material/styles` for reusable styled components. Do not use legacy `makeStyles` or raw `.css` files.
+* **Theme Usage:** Always reference theme tokens (e.g., `theme.palette.primary.main`, `spacing(2)`) instead of hardcoded hex colors or pixel values.
+* **Responsiveness:** Use MUI's `Box`, `Stack`, and `Grid2` components along with theme breakpoint helpers (`sx={{ p: { xs: 2, md: 4 } }}`).
+* **Icons:** Import icons individually using tree-shakeable paths (e.g., `import AddIcon from '@mui/icons-material/Add'`) rather than barrel imports.
+
+## 4. Redux Toolkit (State Management)
+* **Typed Hooks:** Always use the pre-typed `useAppDispatch` and `useAppSelector` hooks from `src/app/hooks.ts`. Never use plain `useDispatch` or `useSelector`.
+* **Slices:** Use `createSlice` for synchronous state updates. Keep state normalized and minimal.
+* **Async Logic:** Use `createAsyncThunk` or RTK Query for API calls. Handle `pending`, `fulfilled`, and `rejected` states cleanly inside `extraReducers`.
+* **Selectors:** Co-locate memoized selectors (`createSelector`) inside the respective slice file when deriving data.
+
+## 5. React Router Conventions
+* **Route Definitions:** Define routes centrally in `src/routes/` using `createBrowserRouter`.
+* **Code Splitting:** Use `React.lazy()` and `<Suspense>` for route-level page components to optimize bundle size.
+* **Navigation:** Use the `<Link>` component (combined with MUI's `Link` or `Button` via the `component` prop) for internal navigation. Use `useNavigate` only for programmatic redirects (e.g., after form submission).
+* **Route Guards:** Wrap authenticated routes in a dedicated `<ProtectedRoute>` layout component rather than checking auth inside every page.
+
+## 6. Component & TypeScript Standards
+* **Strict Typing:** Avoid `any`. Define explicit `interface` or `type` definitions for all component props, Redux state, and API payloads.
+* **Component Design:** Keep components small and focused on a single responsibility. Extract complex business logic into custom hooks or Redux thunks.
+* **Naming Conventions:**
+    * Components & Pages: `PascalCase` (e.g., `UserProfileCard.tsx`)
+    * Hooks & Utilities: `camelCase` (e.g., `useAuthStatus.ts`)
+    * Redux Slices: `camelCase` ending in `Slice` (e.g., `authSlice.ts`)
+
+## 7. Do's and Don'ts for Agents
+* **DO** check existing components in `src/components/` and theme overrides in `src/theme/` before creating new UI primitives.
+* **DO** handle loading and error states visually using MUI `<CircularProgress>`, `<Skeleton>`, or `<Alert>` components.
+* **DON'T** mutate Redux state outside of `createSlice` or `createReducer` (which use Immer under the hood).
+* **DON'T** use inline `style={{}}` attributes when MUI's `sx` prop is available.
+* **DON'T** fetch data directly inside `useEffect` if it belongs in global Redux state or RTK Query.
