@@ -28,6 +28,16 @@
         <!-- Not managed by the Spring Boot BOM -->
         <mapstruct.version>1.6.3</mapstruct.version>
         <rest-assured.version>6.3.0</rest-assured.version>
+        <!-- Neither plugin is managed by the Spring Boot BOM -->
+        <jacoco.version>0.8.16</jacoco.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+        <jacoco.minimum.line.coverage>0.60</jacoco.minimum.line.coverage>
+        <!-- Local SonarQube analysis only (never a CI gate); the token comes from SONAR_TOKEN -->
+        <sonar.host.url>http://localhost:19000</sonar.host.url>
+        <sonar.projectKey>auth-service</sonar.projectKey>
+        <sonar.projectName>auth-service</sonar.projectName>
+        <!-- Same exclusion as the JaCoCo check: classes that only start the application -->
+        <sonar.coverage.exclusions>**/*Application.java</sonar.coverage.exclusions>
     </properties>
 
     <profiles>
@@ -59,6 +69,11 @@
         <pluginManagement>
             <plugins>
                 <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
                     <configuration>
@@ -73,5 +88,27 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>
