@@ -26,7 +26,7 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
-    command: ["start-dev"]
+    command: ["start-dev", "--import-realm"]
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB_NAME:?set KEYCLOAK_DB_NAME in deploy/.env}
@@ -35,6 +35,11 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set KC_BOOTSTRAP_ADMIN_USERNAME in deploy/.env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set KC_BOOTSTRAP_ADMIN_PASSWORD in deploy/.env}
       KC_HEALTH_ENABLED: "true"
+      # Substituted into deploy/keycloak/authservice-realm.json on import.
+      AUTHZ_SERVICE_CLIENT_SECRET: ${AUTHZ_SERVICE_CLIENT_SECRET:?set AUTHZ_SERVICE_CLIENT_SECRET in deploy/.env}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?set PLATFORM_ADMIN_PASSWORD in deploy/.env}
+    volumes:
+      - ./keycloak/authservice-realm.json:/opt/keycloak/data/import/authservice-realm.json:ro
     ports:
       - "127.0.0.1:18180:8080"
     depends_on:
@@ -56,6 +61,8 @@ services:
       AUTHZ_DB_URL: jdbc:postgresql://postgres:5432/${AUTHZ_DB_NAME:?set AUTHZ_DB_NAME in deploy/.env}
       AUTHZ_DB_USERNAME: ${AUTHZ_DB_USERNAME:?set AUTHZ_DB_USERNAME in deploy/.env}
       AUTHZ_DB_PASSWORD: ${AUTHZ_DB_PASSWORD:?set AUTHZ_DB_PASSWORD in deploy/.env}
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_CLIENT_SECRET: ${AUTHZ_SERVICE_CLIENT_SECRET:?set AUTHZ_SERVICE_CLIENT_SECRET in deploy/.env}
     ports:
       - "127.0.0.1:18081:8080"
     depends_on:
