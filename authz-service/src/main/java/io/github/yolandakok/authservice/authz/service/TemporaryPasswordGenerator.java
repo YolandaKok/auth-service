@@ -1,6 +1,7 @@
 package io.github.yolandakok.authservice.authz.service;
 
 import java.security.SecureRandom;
+import java.util.Base64;
 import org.springframework.stereotype.Component;
 
 /**
@@ -9,16 +10,16 @@ import org.springframework.stereotype.Component;
 @Component
 public class TemporaryPasswordGenerator {
 
-    static final int LENGTH = 24;
-    private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    static final int RANDOM_BYTES = 18;
 
     private final SecureRandom random = new SecureRandom();
 
+    /**
+     * @return 24 URL-safe characters encoding 18 random bytes
+     */
     public String generate() {
-        StringBuilder password = new StringBuilder(LENGTH);
-        for (int i = 0; i < LENGTH; i++) {
-            password.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
-        }
-        return password.toString();
+        byte[] bytes = new byte[RANDOM_BYTES];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

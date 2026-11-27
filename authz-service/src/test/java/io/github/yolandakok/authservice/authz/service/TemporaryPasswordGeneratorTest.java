@@ -9,8 +9,8 @@ class TemporaryPasswordGeneratorTest {
     private final TemporaryPasswordGenerator generator = new TemporaryPasswordGenerator();
 
     @Test
-    void generatesAnAlphanumericPasswordOfTheFixedLength() {
-        assertThat(generator.generate()).hasSize(TemporaryPasswordGenerator.LENGTH).matches("[A-Za-z0-9]+");
+    void generatesAUrlSafePasswordOf24Characters() {
+        assertThat(generator.generate()).hasSize(24).matches("[A-Za-z0-9_-]+");
     }
 
     @Test
