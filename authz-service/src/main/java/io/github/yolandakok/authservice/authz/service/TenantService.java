@@ -2,10 +2,14 @@ package io.github.yolandakok.authservice.authz.service;
 
 import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
-import io.github.yolandakok.authservice.authz.keycloak.KeycloakUnavailableException;
-import io.github.yolandakok.authservice.authz.keycloak.KeycloakUserAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.mapper.TenantMapper;
+import io.github.yolandakok.authservice.authz.model.AppUser;
 import io.github.yolandakok.authservice.authz.model.Tenant;
 import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
 import io.github.yolandakok.authservice.authz.repository.TenantRepository;
@@ -56,7 +60,7 @@ public class TenantService {
             organizationId = keycloakClient.createOrganization(tenantId.toString(), name);
             userId = keycloakClient.createMemberWithTemporaryPassword(organizationId, adminEmail, temporaryPassword);
             Tenant tenant = tenantRepository.saveAndFlush(new Tenant(tenantId, name, organizationId));
-            appUserRepository.saveInitialTenantAdmin(tenantId, UUID.fromString(userId), adminEmail);
+            appUserRepository.saveAndFlush(new AppUser(UUID.fromString(userId), tenantId, adminEmail, true));
             return tenantMapper.toResponse(tenant, adminEmail, temporaryPassword);
         } catch (RuntimeException failure) {
             compensate(tenantId, userId, organizationId);

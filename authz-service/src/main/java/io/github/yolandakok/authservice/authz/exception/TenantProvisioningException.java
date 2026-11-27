@@ -1,4 +1,4 @@
-package io.github.yolandakok.authservice.authz.service;
+package io.github.yolandakok.authservice.authz.exception;
 
 /**
  * The identity provider could not complete a provisioning step. The message never carries provider text.

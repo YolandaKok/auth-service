@@ -1,4 +1,4 @@
-package io.github.yolandakok.authservice.authz.service;
+package io.github.yolandakok.authservice.authz.exception;
 
 public class TenantAdminAlreadyExistsException extends RuntimeException {
 

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
 import java.util.List;
 import java.util.Map;

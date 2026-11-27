@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;

@@ -1,5 +1,7 @@
 package io.github.yolandakok.authservice.authz.keycloak;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;

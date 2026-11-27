@@ -1,5 +1,8 @@
 package io.github.yolandakok.authservice.authz.keycloak;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
+
 /**
  * The only way the rest of the service talks to Keycloak administration. Signatures use neutral types so that
  * nothing outside this package depends on Keycloak.
