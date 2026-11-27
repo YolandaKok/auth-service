@@ -1,0 +1,29 @@
+package io.github.yolandakok.authservice.authz.keycloak;
+
+/**
+ * The only way the rest of the service talks to Keycloak administration. Signatures use neutral types so that
+ * nothing outside this package depends on Keycloak.
+ */
+public interface KeycloakClient {
+
+    /**
+     * Creates an organization and returns its id.
+     */
+    String createOrganization(String alias, String name);
+
+    /**
+     * Deletes an organization; an unknown id is a no-op.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    void deleteOrganization(String organizationId);
+
+    /**
+     * Creates a user with a temporary password (changed at first login), makes it a member of the organization and
+     * returns its subject.
+     *
+     * @throws KeycloakUserAlreadyExistsException if a user with this email already exists; nothing is created
+     * @throws KeycloakUnavailableException       if Keycloak cannot be reached or rejects the call
+     */
+    String createMemberWithTemporaryPassword(String organizationId, String email, String temporaryPassword);
+}
