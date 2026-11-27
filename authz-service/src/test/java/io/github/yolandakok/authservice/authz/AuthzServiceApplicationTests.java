@@ -33,11 +33,11 @@ class AuthzServiceApplicationTests {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void contextLoadsAndFlywayAppliesOnlyTheBaseline() {
+    void contextLoadsAndFlywayAppliesTheMigrations() {
         List<String> versions = jdbcTemplate.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                 String.class);
 
-        assertThat(versions).containsExactly("1");
+        assertThat(versions).containsExactly("1", "2");
     }
 }

@@ -1,4 +1,4 @@
-package io.github.yolandakok.authservice.authz.keycloak;
+package io.github.yolandakok.authservice.authz.exception;
 
 /**
  * Keycloak could not be reached or rejected a call. The message names the operation only, never Keycloak's response.

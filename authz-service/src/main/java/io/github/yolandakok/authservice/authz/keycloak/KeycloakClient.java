@@ -1,5 +1,8 @@
 package io.github.yolandakok.authservice.authz.keycloak;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
+
 /**
  * The only way the rest of the service talks to Keycloak administration. Signatures use neutral types so that
  * nothing outside this package depends on Keycloak.
@@ -26,4 +29,11 @@ public interface KeycloakClient {
      * @throws KeycloakUnavailableException       if Keycloak cannot be reached or rejects the call
      */
     String createMemberWithTemporaryPassword(String organizationId, String email, String temporaryPassword);
+
+    /**
+     * Deletes a user; an unknown id is a no-op. Deleting an organization does not delete its users.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    void deleteUser(String userId);
 }

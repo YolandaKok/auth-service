@@ -1,5 +1,7 @@
 package io.github.yolandakok.authservice.authz.keycloak;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,21 @@ class RestKeycloakClient implements KeycloakClient {
             // Already gone: deleting is idempotent.
         } catch (RestClientException e) {
             throw new KeycloakUnavailableException("delete organization", e);
+        }
+    }
+
+    @Override
+    public void deleteUser(String userId) {
+        try {
+            restClient.delete()
+                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .headers(headers -> headers.setBearerAuth(accessToken()))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Already gone: deleting is idempotent.
+        } catch (RestClientException e) {
+            throw new KeycloakUnavailableException("delete user", e);
         }
     }
 

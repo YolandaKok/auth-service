@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -106,6 +108,18 @@ class KeycloakClientIntegrationTest {
         assertThatThrownBy(() -> adminGet("/admin/realms/" + REALM + "/organizations/" + organizationId, Map.class))
                 .isInstanceOf(HttpClientErrorException.NotFound.class);
         assertThatCode(() -> client.deleteOrganization(organizationId)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void deletesAUserAndIgnoresAnUnknownOne() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org for user delete");
+        String subject = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Temp-" + UUID.randomUUID());
+
+        client.deleteUser(subject);
+
+        assertThatThrownBy(() -> adminGet("/admin/realms/" + REALM + "/users/" + subject, Map.class))
+                .isInstanceOf(HttpClientErrorException.NotFound.class);
+        assertThatCode(() -> client.deleteUser(subject)).doesNotThrowAnyException();
     }
 
     @Test
