@@ -48,7 +48,13 @@ jobs:
       - name: Run smoke tests
         env:
           SMOKE_BASE_URL: http://127.0.0.1:18081
-        run: ./mvnw -B -Psmoke -pl smoke-tests verify
+          SMOKE_KEYCLOAK_URL: http://127.0.0.1:18180
+        run: |
+          # PLATFORM_ADMIN_PASSWORD and AUTHZ_SERVICE_CLIENT_SECRET come from the stack configuration
+          set -a
+          . deploy/.env
+          set +a
+          ./mvnw -B -Psmoke -pl smoke-tests verify
       - name: Show stack logs on failure
         if: failure()
         run: docker compose -f deploy/docker-compose.yml logs --no-color

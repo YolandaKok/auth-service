@@ -35,6 +35,9 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?set KC_BOOTSTRAP_ADMIN_USERNAME in deploy/.env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set KC_BOOTSTRAP_ADMIN_PASSWORD in deploy/.env}
       KC_HEALTH_ENABLED: "true"
+      # Fixed public URL, so the issuer of every token is http://localhost:18180/realms/authservice whichever
+      # address the caller used (authz-service reaches Keycloak as keycloak:8080 inside the network).
+      KC_HOSTNAME: http://localhost:18180
       # Substituted into deploy/keycloak/authservice-realm.json on import.
       AUTHZ_SERVICE_CLIENT_SECRET: ${AUTHZ_SERVICE_CLIENT_SECRET:?set AUTHZ_SERVICE_CLIENT_SECRET in deploy/.env}
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?set PLATFORM_ADMIN_PASSWORD in deploy/.env}
@@ -62,6 +65,8 @@ services:
       AUTHZ_DB_USERNAME: ${AUTHZ_DB_USERNAME:?set AUTHZ_DB_USERNAME in deploy/.env}
       AUTHZ_DB_PASSWORD: ${AUTHZ_DB_PASSWORD:?set AUTHZ_DB_PASSWORD in deploy/.env}
       KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: http://localhost:18180/realms/authservice
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/authservice/protocol/openid-connect/certs
       KEYCLOAK_CLIENT_SECRET: ${AUTHZ_SERVICE_CLIENT_SECRET:?set AUTHZ_SERVICE_CLIENT_SECRET in deploy/.env}
     ports:
       - "127.0.0.1:18081:8080"
