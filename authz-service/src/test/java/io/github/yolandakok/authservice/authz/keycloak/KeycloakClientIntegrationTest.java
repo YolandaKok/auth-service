@@ -164,7 +164,7 @@ class KeycloakClientIntegrationTest {
 
         assertThatThrownBy(() -> wrongSecret.createOrganization(uniqueAlias(), "x"))
                 .isInstanceOf(KeycloakUnavailableException.class)
-                .hasMessage("Keycloak operation failed: authenticate");
+                .hasMessage("Keycloak operation failed: authenticate [" + CLIENT_ID + "]");
         assertThatThrownBy(() -> unreachable.deleteOrganization(UUID.randomUUID().toString()))
                 .isInstanceOf(KeycloakUnavailableException.class);
     }

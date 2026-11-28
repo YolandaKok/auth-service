@@ -24,6 +24,13 @@ import org.springframework.web.client.RestClientException;
 @Component
 class RestKeycloakClient implements KeycloakClient {
 
+    private static final String ORGANIZATIONS = "/admin/realms/{realm}/organizations";
+    private static final String ORGANIZATION = ORGANIZATIONS + "/{id}";
+    private static final String ORGANIZATION_MEMBERS = ORGANIZATION + "/members";
+    private static final String USERS = "/admin/realms/{realm}/users";
+    private static final String USER = USERS + "/{id}";
+    private static final String TOKEN = "/realms/{realm}/protocol/openid-connect/token";
+
     private final KeycloakProperties properties;
     private final RestClient restClient;
 
@@ -39,15 +46,15 @@ class RestKeycloakClient implements KeycloakClient {
     public String createOrganization(String alias, String name) {
         try {
             ResponseEntity<Void> response = restClient.post()
-                    .uri("/admin/realms/{realm}/organizations", properties.realm())
+                    .uri(ORGANIZATIONS, properties.realm())
                     .headers(headers -> headers.setBearerAuth(accessToken()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("alias", alias, "name", name))
                     .retrieve()
                     .toBodilessEntity();
-            return idFromLocation(response, "create organization");
+            return idFromLocation(response, "create organization", alias);
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("create organization", e);
+            throw new KeycloakUnavailableException("create organization", alias, e);
         }
     }
 
@@ -55,14 +62,14 @@ class RestKeycloakClient implements KeycloakClient {
     public void deleteOrganization(String organizationId) {
         try {
             restClient.delete()
-                    .uri("/admin/realms/{realm}/organizations/{id}", properties.realm(), organizationId)
+                    .uri(ORGANIZATION, properties.realm(), organizationId)
                     .headers(headers -> headers.setBearerAuth(accessToken()))
                     .retrieve()
                     .toBodilessEntity();
         } catch (HttpClientErrorException.NotFound e) {
             // Already gone: deleting is idempotent.
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("delete organization", e);
+            throw new KeycloakUnavailableException("delete organization", organizationId, e);
         }
     }
 
@@ -71,18 +78,18 @@ class RestKeycloakClient implements KeycloakClient {
         try {
             String token = accessToken();
             Map<String, Object> organization = restClient.get()
-                    .uri("/admin/realms/{realm}/organizations/{id}", properties.realm(), organizationId)
+                    .uri(ORGANIZATION, properties.realm(), organizationId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() { });
             if (organization == null) {
-                throw new KeycloakUnavailableException("disable organization", new IllegalStateException("No body"));
+                throw new KeycloakUnavailableException("disable organization", organizationId, new IllegalStateException("No body"));
             }
             // The update replaces the whole organization, so send back what was read with only the flag changed.
             Map<String, Object> disabled = new HashMap<>(organization);
             disabled.put("enabled", false);
             restClient.put()
-                    .uri("/admin/realms/{realm}/organizations/{id}", properties.realm(), organizationId)
+                    .uri(ORGANIZATION, properties.realm(), organizationId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(disabled)
@@ -91,7 +98,7 @@ class RestKeycloakClient implements KeycloakClient {
         } catch (HttpClientErrorException.NotFound e) {
             // Already gone: nothing to disable.
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("disable organization", e);
+            throw new KeycloakUnavailableException("disable organization", organizationId, e);
         }
     }
 
@@ -100,17 +107,17 @@ class RestKeycloakClient implements KeycloakClient {
         try {
             String token = accessToken();
             Map<String, Object> user = restClient.get()
-                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .uri(USER, properties.realm(), userId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() { });
             if (user == null) {
-                throw new KeycloakUnavailableException("disable user", new IllegalStateException("No body"));
+                throw new KeycloakUnavailableException("disable user", userId, new IllegalStateException("No body"));
             }
             Map<String, Object> disabled = new HashMap<>(user);
             disabled.put("enabled", false);
             restClient.put()
-                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .uri(USER, properties.realm(), userId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(disabled)
@@ -119,7 +126,7 @@ class RestKeycloakClient implements KeycloakClient {
         } catch (HttpClientErrorException.NotFound e) {
             // Already gone: nothing to disable.
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("disable user", e);
+            throw new KeycloakUnavailableException("disable user", userId, e);
         }
     }
 
@@ -127,14 +134,14 @@ class RestKeycloakClient implements KeycloakClient {
     public void deleteUser(String userId) {
         try {
             restClient.delete()
-                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .uri(USER, properties.realm(), userId)
                     .headers(headers -> headers.setBearerAuth(accessToken()))
                     .retrieve()
                     .toBodilessEntity();
         } catch (HttpClientErrorException.NotFound e) {
             // Already gone: deleting is idempotent.
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("delete user", e);
+            throw new KeycloakUnavailableException("delete user", userId, e);
         }
     }
 
@@ -142,12 +149,12 @@ class RestKeycloakClient implements KeycloakClient {
     public String createMemberWithTemporaryPassword(String organizationId, String email, String temporaryPassword) {
         String token = fetchAccessToken("create member");
         if (userExists(token, email)) {
-            throw new KeycloakUserAlreadyExistsException();
+            throw new KeycloakUserAlreadyExistsException(email);
         }
         String userId = createUser(token, email, temporaryPassword);
         try {
             restClient.post()
-                    .uri("/admin/realms/{realm}/organizations/{id}/members", properties.realm(), organizationId)
+                    .uri(ORGANIZATION_MEMBERS, properties.realm(), organizationId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(userId)
@@ -155,7 +162,7 @@ class RestKeycloakClient implements KeycloakClient {
                     .toBodilessEntity();
         } catch (RestClientException e) {
             deleteUserQuietly(token, userId);
-            throw new KeycloakUnavailableException("add organization member", e);
+            throw new KeycloakUnavailableException("add organization member", userId + " to " + organizationId, e);
         }
         return userId;
     }
@@ -163,13 +170,13 @@ class RestKeycloakClient implements KeycloakClient {
     private boolean userExists(String token, String email) {
         try {
             List<?> users = restClient.get()
-                    .uri("/admin/realms/{realm}/users?email={email}&exact=true", properties.realm(), email)
+                    .uri(USERS + "?email={email}&exact=true", properties.realm(), email)
                     .headers(headers -> headers.setBearerAuth(token))
                     .retrieve()
                     .body(List.class);
             return users != null && !users.isEmpty();
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("look up user", e);
+            throw new KeycloakUnavailableException("look up user", email, e);
         }
     }
 
@@ -181,27 +188,27 @@ class RestKeycloakClient implements KeycloakClient {
                 "credentials", List.of(Map.of("type", "password", "value", temporaryPassword, "temporary", true)));
         try {
             ResponseEntity<Void> response = restClient.post()
-                    .uri("/admin/realms/{realm}/users", properties.realm())
+                    .uri(USERS, properties.realm())
                     .headers(headers -> headers.setBearerAuth(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(user)
                     .retrieve()
                     .toBodilessEntity();
-            return idFromLocation(response, "create user");
+            return idFromLocation(response, "create user", email);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode() == HttpStatus.CONFLICT) {
-                throw new KeycloakUserAlreadyExistsException();
+                throw new KeycloakUserAlreadyExistsException(email);
             }
-            throw new KeycloakUnavailableException("create user", e);
+            throw new KeycloakUnavailableException("create user", email, e);
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("create user", e);
+            throw new KeycloakUnavailableException("create user", email, e);
         }
     }
 
     private void deleteUserQuietly(String token, String userId) {
         try {
             restClient.delete()
-                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .uri(USER, properties.realm(), userId)
                     .headers(headers -> headers.setBearerAuth(token))
                     .retrieve()
                     .toBodilessEntity();
@@ -221,24 +228,24 @@ class RestKeycloakClient implements KeycloakClient {
         form.add("client_secret", properties.clientSecret());
         try {
             Map<?, ?> body = restClient.post()
-                    .uri("/realms/{realm}/protocol/openid-connect/token", properties.realm())
+                    .uri(TOKEN, properties.realm())
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(form)
                     .retrieve()
                     .body(Map.class);
             if (body == null || !(body.get("access_token") instanceof String token)) {
-                throw new KeycloakUnavailableException(operation, new IllegalStateException("No access token"));
+                throw new KeycloakUnavailableException(operation, properties.clientId(), new IllegalStateException("No access token"));
             }
             return token;
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException(operation, e);
+            throw new KeycloakUnavailableException(operation, properties.clientId(), e);
         }
     }
 
-    private static String idFromLocation(ResponseEntity<Void> response, String operation) {
+    private static String idFromLocation(ResponseEntity<Void> response, String operation, String target) {
         URI location = response.getHeaders().getLocation();
         if (location == null || location.getPath() == null) {
-            throw new KeycloakUnavailableException(operation, new IllegalStateException("No Location header"));
+            throw new KeycloakUnavailableException(operation, target, new IllegalStateException("No Location header"));
         }
         String path = location.getPath();
         return path.substring(path.lastIndexOf('/') + 1);

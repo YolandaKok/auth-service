@@ -147,7 +147,7 @@ class TenantServiceIntegrationTest {
     @Test
     void aKeycloakFailureRollsTheDisabledFlagBack() {
         CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
-        doThrow(new KeycloakUnavailableException("disable organization", new RuntimeException("down")))
+        doThrow(new KeycloakUnavailableException("disable organization", "target-1", new RuntimeException("down")))
                 .when(keycloakClient).disableOrganization(anyString());
 
         assertThatThrownBy(() -> tenantService.disableTenant(acme.id()))

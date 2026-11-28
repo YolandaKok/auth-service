@@ -51,7 +51,7 @@ public class TenantService {
         String name = request.name().trim();
         String adminEmail = request.adminEmail().trim().toLowerCase(Locale.ROOT);
         if (tenantRepository.existsByNameIgnoreCase(name)) {
-            throw new TenantNameAlreadyExistsException();
+            throw new TenantNameAlreadyExistsException(name);
         }
 
         UUID tenantId = UUID.randomUUID();
@@ -66,7 +66,7 @@ public class TenantService {
             return tenantMapper.toResponse(tenant, adminEmail, temporaryPassword);
         } catch (RuntimeException failure) {
             compensate(tenantId, userId, organizationId);
-            throw translate(failure);
+            throw translate(failure, tenantId, name, adminEmail);
         }
     }
 
@@ -77,7 +77,7 @@ public class TenantService {
      */
     @Transactional
     public void disableTenant(UUID tenantId) {
-        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(TenantNotFoundException::new);
+        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(() -> new TenantNotFoundException(tenantId));
         tenant.disable(Instant.now());
         tenantRepository.saveAndFlush(tenant);
         try {
@@ -86,7 +86,7 @@ public class TenantService {
                 keycloakClient.disableUser(user.getId().toString());
             }
         } catch (KeycloakUnavailableException failure) {
-            throw new TenantProvisioningException(failure);
+            throw new TenantProvisioningException("disable", tenantId.toString(), failure);
         }
     }
 
@@ -107,12 +107,12 @@ public class TenantService {
         }
     }
 
-    private static RuntimeException translate(RuntimeException failure) {
+    private static RuntimeException translate(RuntimeException failure, UUID tenantId, String name, String adminEmail) {
         if (failure instanceof KeycloakUserAlreadyExistsException) {
-            return new TenantAdminAlreadyExistsException();
+            return new TenantAdminAlreadyExistsException(adminEmail);
         }
         if (failure instanceof KeycloakUnavailableException) {
-            return new TenantProvisioningException(failure);
+            return new TenantProvisioningException("creation", name + " (" + tenantId + ")", failure);
         }
         return failure;
     }

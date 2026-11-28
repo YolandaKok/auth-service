@@ -139,7 +139,7 @@ class TenantControllerTest {
     @Test
     void rejectsAnExistingAdminWithAConflict() throws Exception {
         when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
-                .thenThrow(new KeycloakUserAlreadyExistsException());
+                .thenThrow(new KeycloakUserAlreadyExistsException("dana@acme.test"));
 
         mockMvc.perform(post(ENDPOINT).with(platformAdmin()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isConflict())
@@ -149,7 +149,7 @@ class TenantControllerTest {
     @Test
     void reportsAnIdentityProviderFailureWithoutItsText() throws Exception {
         when(keycloakClient.createOrganization(anyString(), anyString()))
-                .thenThrow(new KeycloakUnavailableException("create organization", new RuntimeException("secret detail")));
+                .thenThrow(new KeycloakUnavailableException("create organization", "target-1", new RuntimeException("secret detail")));
 
         mockMvc.perform(post(ENDPOINT).with(platformAdmin()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isBadGateway())
@@ -254,7 +254,7 @@ class TenantControllerTest {
     @Test
     void aKeycloakFailureWhileDisablingIsABadGatewayAndChangesNothing() throws Exception {
         String tenantId = createTenantId();
-        doThrow(new KeycloakUnavailableException("disable organization", new RuntimeException("secret detail")))
+        doThrow(new KeycloakUnavailableException("disable organization", "target-1", new RuntimeException("secret detail")))
                 .when(keycloakClient).disableOrganization(anyString());
 
         mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable").with(platformAdmin()))

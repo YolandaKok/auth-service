@@ -108,7 +108,7 @@ class TenantServiceTest {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
         when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
-                .thenThrow(new KeycloakUserAlreadyExistsException());
+                .thenThrow(new KeycloakUserAlreadyExistsException("dana@acme.test"));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantAdminAlreadyExistsException.class);
@@ -122,11 +122,11 @@ class TenantServiceTest {
     void reportsAnUnavailableKeycloakWithoutCreatingRows() {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString()))
-                .thenThrow(new KeycloakUnavailableException("create organization", new RuntimeException("secret detail")));
+                .thenThrow(new KeycloakUnavailableException("create organization", "target-1", new RuntimeException("secret detail")));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantProvisioningException.class)
-                .hasMessage("Tenant provisioning failed");
+                .hasMessageContaining("creation").hasMessageContaining("Acme");
 
         verify(keycloakClient, never()).deleteOrganization(anyString());
         verify(tenantRepository, never()).saveAndFlush(any());
@@ -137,7 +137,7 @@ class TenantServiceTest {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
         when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
-                .thenThrow(new KeycloakUnavailableException("create user", new RuntimeException()));
+                .thenThrow(new KeycloakUnavailableException("create user", "target-1", new RuntimeException()));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantProvisioningException.class);
@@ -216,7 +216,9 @@ class TenantServiceTest {
     void disablingAnUnknownTenantFailsAndTouchesNothing() {
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.disableTenant(TENANT_ID)).isInstanceOf(TenantNotFoundException.class);
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantNotFoundException.class)
+                .hasMessageContaining(TENANT_ID.toString());
 
         verifyNoInteractions(keycloakClient);
     }
@@ -225,10 +227,13 @@ class TenantServiceTest {
     void aKeycloakFailureWhileDisablingIsReportedAsAProvisioningFailure() {
         Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
-        doThrow(new KeycloakUnavailableException("disable organization", new RuntimeException("x")))
+        doThrow(new KeycloakUnavailableException("disable organization", "target-1", new RuntimeException("x")))
                 .when(keycloakClient).disableOrganization(ORGANIZATION_ID);
 
-        assertThatThrownBy(() -> service.disableTenant(TENANT_ID)).isInstanceOf(TenantProvisioningException.class);
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantProvisioningException.class)
+                .hasMessageContaining("disable")
+                .hasMessageContaining(TENANT_ID.toString());
     }
 
     private void givenFreeNameAndPassword() {
