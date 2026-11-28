@@ -67,6 +67,8 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 
 ## Frontend Rules
 
+* **Dependencies:** commit `package-lock.json` and install with `npm ci --ignore-scripts` (CI and docs), never plain `npm install`; this locks resolved versions and keeps dependency lifecycle scripts from running. Update the lockfile with `npm install --package-lock-only --ignore-scripts` when `package.json` changes.
+
 This file provides architectural rules, coding standards, and conventions for AI coding agents working on this React repository.
 
 ## 1. Tech Stack & Core Libraries
