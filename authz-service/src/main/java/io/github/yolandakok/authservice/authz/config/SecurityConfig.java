@@ -24,6 +24,10 @@ class SecurityConfig {
             ProblemDetailAuthenticationEntryPoint authenticationEntryPoint,
             ProblemDetailAccessDeniedHandler accessDeniedHandler) {
         http
+                // CSRF protection defends cookie-authenticated browsers. This API has no cookie, session, form login
+                // or basic authentication: it accepts only a bearer token in the Authorization header, which a
+                // browser never attaches on its own. StatelessSecurityEndToEndTest proves that premise; if cookies
+                // ever authenticate a request (for example a backend-for-frontend), re-enable CSRF.
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
