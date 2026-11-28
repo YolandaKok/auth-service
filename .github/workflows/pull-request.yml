@@ -62,23 +62,7 @@ jobs:
           . deploy/.env
           set +a
           ./mvnw -B -Psmoke -pl smoke-tests verify
-      - name: Diagnose SonarQube Cloud access (temporary)
-        if: env.SONAR_TOKEN != ''
-        continue-on-error: true
-        env:
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-        run: |
-          # Prints the HTTP status and the keys of the organizations this token can see; never the token.
-          curl -s -o orgs.json -w "HTTP %{http_code}\n" -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/organizations/search?member=true"
-          jq -r '.organizations[]? | "organization key: \(.key)"' orgs.json || cat orgs.json
-          # The values the scanner receives: expected lengths are 10 and 22; od shows hidden characters.
-          echo "organization variable length: ${#SONAR_ORGANIZATION}"
-          printf '%s' "$SONAR_ORGANIZATION" | od -c | head -2
-          echo "project key variable length: ${#SONAR_PROJECT_KEY}"
-          printf '%s' "$SONAR_PROJECT_KEY" | od -c | head -3
-          curl -s -w "\nHTTP %{http_code}\n" -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/components/show?component=$SONAR_PROJECT_KEY&organization=$SONAR_ORGANIZATION" | cut -c1-300
-      - name: Run all tests and analyse with SonarQube Cloud
+      - name: Run all tests
         if: env.SONAR_TOKEN != ''
         env:
           SMOKE_BASE_URL: http://127.0.0.1:18081
@@ -87,10 +71,18 @@ jobs:
           set -a
           . deploy/.env
           set +a
-          ./mvnw -B -Psmoke verify sonar:sonar \
+          ./mvnw -B -Psmoke verify
+      - name: Analyse with SonarQube Cloud
+        if: env.SONAR_TOKEN != ''
+        # Informational: a Sonar problem must not hide or replace the test results above.
+        continue-on-error: true
+        run: |
+          ./mvnw -B -Psmoke sonar:sonar \
             -Dsonar.host.url=https://sonarcloud.io \
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
-            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }} \
+            -Dsonar.token="$SONAR_TOKEN" \
+            -Dsonar.verbose=true
       - name: Show stack logs on failure
         if: failure()
         run: docker compose -f deploy/docker-compose.yml logs --no-color
