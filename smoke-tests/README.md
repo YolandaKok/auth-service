@@ -14,3 +14,5 @@ set -a; . deploy/.env; set +a   # PLATFORM_ADMIN_PASSWORD and AUTHZ_SERVICE_CLIE
 SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 \
   ./mvnw -B -Psmoke -pl smoke-tests verify
 ```
+
+In CI the smoke step also feeds SonarQube Cloud when the repository secret `SONAR_TOKEN` is set (see AGENTS.md for the one-time setup); without it the plain smoke run is used.
