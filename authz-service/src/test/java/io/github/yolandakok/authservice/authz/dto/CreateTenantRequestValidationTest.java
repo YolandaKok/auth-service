@@ -34,4 +34,9 @@ class CreateTenantRequestValidationTest {
     void rejectsAMissingEmail() {
         assertThat(validator.validate(new CreateTenantRequest("Acme", null))).hasSize(1);
     }
+
+    @Test
+    void rejectsControlCharactersInTheName() {
+        assertThat(validator.validate(new CreateTenantRequest("Acme\nFAKE log line", "dana@acme.test"))).hasSize(1);
+    }
 }

@@ -105,13 +105,77 @@ class KeycloakClientIntegrationTest {
     }
 
     @Test
+    void disablingAnOrganizationMarksItDisabledAndLeavesOthersAlone() {
+        String disabledOrganizationId = client.createOrganization(uniqueAlias(), "Org to disable");
+        String otherOrganizationId = client.createOrganization(uniqueAlias(), "Org left alone");
+
+        client.disableOrganization(disabledOrganizationId);
+        client.disableOrganization(disabledOrganizationId);
+
+        Map<?, ?> organization =
+                adminGet("/admin/realms/" + REALM + "/organizations/" + disabledOrganizationId, Map.class);
+        assertThat(organization.get("enabled")).isEqualTo(false);
+        assertThat(organization.get("alias")).isNotNull();
+        Map<?, ?> otherOrganization =
+                adminGet("/admin/realms/" + REALM + "/organizations/" + otherOrganizationId, Map.class);
+        assertThat(otherOrganization.get("enabled")).isEqualTo(true);
+    }
+
+    /**
+     * Finding of story 1.5: a disabled organization alone does not stop its members from getting a token, so the
+     * members themselves are disabled. This test is a canary: if a newer Keycloak makes the first assertion fail, the
+     * extra member disabling in {@code TenantService.disableTenant} may no longer be needed.
+     */
+    @Test
+    void aDisabledOrganizationStillLetsItsMembersLogInUntilTheUsersAreDisabled() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org with a member");
+        String email = uniqueEmail();
+        String otherEmail = uniqueEmail();
+        String password = "Pw-" + UUID.randomUUID();
+        String subject = client.createMemberWithTemporaryPassword(organizationId, email, "Tmp-1");
+        String otherSubject = client.createMemberWithTemporaryPassword(
+                client.createOrganization(uniqueAlias(), "Other org for login"), otherEmail, "Tmp-2");
+        KeycloakTestSupport.makeLoginReady(subject, password);
+        KeycloakTestSupport.makeLoginReady(otherSubject, password);
+
+        client.disableOrganization(organizationId);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(email, password)).isEqualTo(200);
+
+        client.disableUser(subject);
+        client.disableUser(subject);
+
+        assertThat(KeycloakTestSupport.passwordLoginError(email, password)).isEqualTo("invalid_grant");
+        assertThat(KeycloakTestSupport.passwordLoginStatus(otherEmail, password)).isEqualTo(200);
+    }
+
+    @Test
+    void listsTheMembersOfAnOrganizationAndNothingForAnUnknownOne() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org with two members");
+        String first = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Tmp-1");
+        String second = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Tmp-2");
+
+        assertThat(client.memberIds(organizationId)).containsExactlyInAnyOrder(first, second);
+        assertThat(client.memberIds(UUID.randomUUID().toString())).isEmpty();
+    }
+
+    @Test
+    void disablingAnUnknownUserIsANoOp() {
+        assertThatCode(() -> client.disableUser(UUID.randomUUID().toString())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void disablingAnUnknownOrganizationIsANoOp() {
+        assertThatCode(() -> client.disableOrganization(UUID.randomUUID().toString())).doesNotThrowAnyException();
+    }
+
+    @Test
     void reportsKeycloakFailuresWithoutKeycloakText() {
         RestKeycloakClient wrongSecret = clientFor(baseUrl, "wrong-" + UUID.randomUUID());
         RestKeycloakClient unreachable = clientFor("http://localhost:1", CLIENT_SECRET);
 
         assertThatThrownBy(() -> wrongSecret.createOrganization(uniqueAlias(), "x"))
                 .isInstanceOf(KeycloakUnavailableException.class)
-                .hasMessage("Keycloak operation failed: authenticate");
+                .hasMessage("Keycloak operation failed: authenticate [" + CLIENT_ID + "]");
         assertThatThrownBy(() -> unreachable.deleteOrganization(UUID.randomUUID().toString()))
                 .isInstanceOf(KeycloakUnavailableException.class);
     }

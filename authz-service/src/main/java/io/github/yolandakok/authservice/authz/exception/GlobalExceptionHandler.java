@@ -28,6 +28,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetails.of(HttpStatus.CONFLICT, "A user with the initial admin email already exists.");
     }
 
+    @ExceptionHandler(TenantNotFoundException.class)
+    ProblemDetail handleTenantNotFound() {
+        return ProblemDetails.of(HttpStatus.NOT_FOUND, "The tenant was not found.");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail handleDataIntegrityViolation() {
         return ProblemDetails.of(HttpStatus.CONFLICT, "The request conflicts with existing data.");

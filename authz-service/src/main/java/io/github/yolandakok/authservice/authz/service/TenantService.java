@@ -6,6 +6,7 @@ import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableExcep
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantNotFoundException;
 import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
 import io.github.yolandakok.authservice.authz.mapper.TenantMapper;
@@ -13,6 +14,7 @@ import io.github.yolandakok.authservice.authz.model.AppUser;
 import io.github.yolandakok.authservice.authz.model.Tenant;
 import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
 import io.github.yolandakok.authservice.authz.repository.TenantRepository;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -49,7 +51,7 @@ public class TenantService {
         String name = request.name().trim();
         String adminEmail = request.adminEmail().trim().toLowerCase(Locale.ROOT);
         if (tenantRepository.existsByNameIgnoreCase(name)) {
-            throw new TenantNameAlreadyExistsException();
+            throw new TenantNameAlreadyExistsException(name);
         }
 
         UUID tenantId = UUID.randomUUID();
@@ -64,8 +66,31 @@ public class TenantService {
             return tenantMapper.toResponse(tenant, adminEmail, temporaryPassword);
         } catch (RuntimeException failure) {
             compensate(tenantId, userId, organizationId);
-            throw translate(failure);
+            throw translate(failure, tenantId, name, adminEmail);
         }
+    }
+
+    /**
+     * Disables a tenant: marks it disabled and disables its Keycloak organization and its users, so that nobody in it
+     * can obtain a token. The users are the organization's members as Keycloak lists them, so members that were added
+     * outside this service are covered. Repeating the call repairs a half-done state (a failure midway leaves some
+     * Keycloak objects disabled while the database change is rolled back). If Keycloak fails, the database change is
+     * rolled back.
+     */
+    @Transactional
+    public void disableTenant(UUID tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(() -> new TenantNotFoundException(tenantId));
+        tenant.disable(Instant.now());
+        tenantRepository.saveAndFlush(tenant);
+        try {
+            keycloakClient.disableOrganization(tenant.getKeycloakOrganizationId());
+            for (String memberId : keycloakClient.memberIds(tenant.getKeycloakOrganizationId())) {
+                keycloakClient.disableUser(memberId);
+            }
+        } catch (KeycloakUnavailableException failure) {
+            throw new TenantProvisioningException("disable", tenantId.toString(), failure);
+        }
+        LOG.info("Disabled tenant {}", tenantId);
     }
 
     private void compensate(UUID tenantId, String userId, String organizationId) {
@@ -85,12 +110,12 @@ public class TenantService {
         }
     }
 
-    private static RuntimeException translate(RuntimeException failure) {
+    private static RuntimeException translate(RuntimeException failure, UUID tenantId, String name, String adminEmail) {
         if (failure instanceof KeycloakUserAlreadyExistsException) {
-            return new TenantAdminAlreadyExistsException();
+            return new TenantAdminAlreadyExistsException(adminEmail);
         }
         if (failure instanceof KeycloakUnavailableException) {
-            return new TenantProvisioningException(failure);
+            return new TenantProvisioningException("creation", name + " (" + tenantId + ")", failure);
         }
         return failure;
     }
