@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.support.KeycloakTestSupport;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -17,39 +18,20 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Runs {@link RestKeycloakClient} against a real Keycloak that imports the same realm file the Compose stack uses.
- * Secrets are generated per run.
+ * Runs {@link RestKeycloakClient} against the shared real Keycloak of {@link KeycloakTestSupport}.
  */
-@Testcontainers
 @SuppressWarnings("unchecked")
 class KeycloakClientIntegrationTest {
 
-    private static final String REALM = "authservice";
-    private static final String CLIENT_ID = "authz-service";
-    private static final String CLIENT_SECRET = UUID.randomUUID().toString();
-    private static final String PLATFORM_ADMIN_PASSWORD = UUID.randomUUID().toString();
+    private static final String REALM = KeycloakTestSupport.REALM;
+    private static final String CLIENT_ID = KeycloakTestSupport.CLIENT_ID;
+    private static final String CLIENT_SECRET = KeycloakTestSupport.CLIENT_SECRET;
+    private static final String PLATFORM_ADMIN_PASSWORD = KeycloakTestSupport.PLATFORM_ADMIN_PASSWORD;
 
-    @Container
-    static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.8.2")
-            .withEnv("AUTHZ_SERVICE_CLIENT_SECRET", CLIENT_SECRET)
-            .withEnv("PLATFORM_ADMIN_PASSWORD", PLATFORM_ADMIN_PASSWORD)
-            // Copied, not bind-mounted, so it also works when the build itself runs inside Docker.
-            .withCopyFileToContainer(
-                    MountableFile.forHostPath("../deploy/keycloak/authservice-realm.json"),
-                    "/opt/keycloak/data/import/authservice-realm.json")
-            .withCommand("start-dev", "--import-realm")
-            .withExposedPorts(8080)
-            .waitingFor(Wait.forHttp("/realms/" + REALM).forPort(8080).withStartupTimeout(Duration.ofMinutes(3)));
-
-    private final String baseUrl = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080);
+    private final String baseUrl = KeycloakTestSupport.baseUrl();
     private final RestKeycloakClient client = clientFor(baseUrl, CLIENT_SECRET);
     private final RestClient admin = RestClient.builder().baseUrl(baseUrl).build();
 
