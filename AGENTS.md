@@ -42,6 +42,7 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 - Every tenant-scoped API needs an automated cross-tenant negative test.
 - Every new endpoint gets a REST Assured smoke test in `smoke-tests/` that runs against the Compose stack (the happy path plus 401 and 403, using tokens from the imported Keycloak realm), in the same story that adds the endpoint.
 - Every new endpoint is documented through Swagger: the generated OpenAPI description (springdoc-openapi, with Swagger UI) lists it with a summary, its request and response schemas and its problem-detail error responses, in the same story that adds the endpoint.
+- The root `README.md` always says how to build and run the application (prerequisites, build and test commands, how to start the stack, ports, required configuration and environment variables, how to run the smoke tests). Any change that alters one of these (a command, a port, a variable, a dependency, a module, a profile, a Compose service) updates `README.md` in the same story; create it if it is missing. Keep it consistent with the commands in this file.
 
 ## Known pitfalls
 
