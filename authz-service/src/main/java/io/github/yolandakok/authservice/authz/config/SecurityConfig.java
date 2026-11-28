@@ -28,7 +28,7 @@ class SecurityConfig {
                 // or basic authentication: it accepts only a bearer token in the Authorization header, which a
                 // browser never attaches on its own. StatelessSecurityEndToEndTest proves that premise; if cookies
                 // ever authenticate a request (for example a backend-for-frontend), re-enable CSRF.
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(AbstractHttpConfigurer::disable) // NOSONAR java:S4502: bearer-only API, see the comment above
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
