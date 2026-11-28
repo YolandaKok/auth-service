@@ -62,6 +62,13 @@ jobs:
           . deploy/.env
           set +a
           ./mvnw -B -Psmoke -pl smoke-tests verify
+      - name: Diagnose SonarQube Cloud access (temporary)
+        if: env.SONAR_TOKEN != ''
+        continue-on-error: true
+        run: |
+          # Prints the HTTP status and the keys of the organizations this token can see; never the token.
+          curl -s -o orgs.json -w "HTTP %{http_code}\n" -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/organizations/search?member=true"
+          jq -r '.organizations[]? | "organization key: \(.key)"' orgs.json || cat orgs.json
       - name: Run all tests and analyse with SonarQube Cloud
         if: env.SONAR_TOKEN != ''
         env:
