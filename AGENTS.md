@@ -3,7 +3,7 @@
 
 ## auth-service
 
-Reference implementation of multi-tenant role-based authorization on Keycloak 26.8.2 (Organizations), Spring Boot 4.2.0 and Spring Security, with a React/Redux admin UI. Planning (PRD, architecture spine AD-1..AD-15, UX spines, epics, stories, `sprint-status.yaml`) lives in `_bmad-output/`, which is gitignored and local only.
+Reference implementation of multi-tenant role-based authorization on Keycloak 26.8.2 (Organizations), Spring Boot 4.2.0 and Spring Security, with a React/Redux admin UI. Planning (PRD, architecture spine AD-1..AD-16, UX spines, epics, stories, `sprint-status.yaml`) lives in `_bmad-output/`, which is gitignored and local only.
 
 ## Policy
 
@@ -47,6 +47,7 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 - Keycloak emits the `organization` claim only when the `organization` scope is requested explicitly, and as an array of aliases.
 - Keycloak allows one user in several organizations, and linking an IdP defaults to `autoMembership=true`. The service must enforce one tenant and set auto-membership off.
 - Keycloak 26.8.2 returns 401 "Expected audience not available in the token" from the Admin API unless the calling client has the `kc-admin-api` client scope as a default scope. Realm import substitutes `${ENV_VAR}` placeholders but does not fail when one is unset, so Compose guards the variables with `${VAR:?}`.
+- Disabling a Keycloak organization does not stop its members from getting tokens (verified on 26.8.2). Disabling a tenant therefore also disables each member user through `KeycloakClient.disableUser`.
 - Invitation links are single-use; "Action expired" after clicking means it was already consumed.
 
 <!-- /bmad:context -->

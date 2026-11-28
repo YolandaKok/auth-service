@@ -3,6 +3,10 @@ package io.github.yolandakok.authservice.authz.web;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -183,5 +187,89 @@ class TenantControllerTest {
     @Test
     void protectsEveryOtherPathByDefault() throws Exception {
         mockMvc.perform(get("/api/anything")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void disablesATenantAndRepeatingIsSafe() throws Exception {
+        String tenantId = createTenantId();
+
+        mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable").with(platformAdmin()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable").with(platformAdmin()))
+                .andExpect(status().isNoContent());
+
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT disabled_at IS NOT NULL FROM tenant WHERE id = ?::uuid", Boolean.class, tenantId)).isTrue();
+        verify(keycloakClient, times(2)).disableOrganization("org-1");
+    }
+
+    @Test
+    void disablingLeavesAnotherTenantUntouched() throws Exception {
+        String acme = createTenantId();
+        when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn("org-2");
+        mockMvc.perform(post(ENDPOINT).with(platformAdmin()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Globex\",\"adminEmail\":\"gus@globex.test\"}"))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post(ENDPOINT + "/" + acme + "/disable").with(platformAdmin()))
+                .andExpect(status().isNoContent());
+
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tenant WHERE disabled_at IS NULL AND name = 'Globex'", Integer.class)).isEqualTo(1);
+        verify(keycloakClient, never()).disableOrganization("org-2");
+    }
+
+    @Test
+    void disablingAnUnknownTenantIsNotFound() throws Exception {
+        mockMvc.perform(post(ENDPOINT + "/" + UUID.randomUUID() + "/disable").with(platformAdmin()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("The tenant was not found."));
+    }
+
+    @Test
+    void disablingWithAMalformedIdIsABadRequest() throws Exception {
+        mockMvc.perform(post(ENDPOINT + "/not-a-uuid/disable").with(platformAdmin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verify(keycloakClient, never()).disableOrganization(anyString());
+    }
+
+    @Test
+    void disablingWithoutATokenIsUnauthorizedAndWithoutTheRoleForbidden() throws Exception {
+        String tenantId = createTenantId();
+
+        mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer"));
+        mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable").with(jwt()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        verify(keycloakClient, never()).disableOrganization(anyString());
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM tenant WHERE disabled_at IS NOT NULL", Integer.class)).isZero();
+    }
+
+    @Test
+    void aKeycloakFailureWhileDisablingIsABadGatewayAndChangesNothing() throws Exception {
+        String tenantId = createTenantId();
+        doThrow(new KeycloakUnavailableException("disable organization", new RuntimeException("secret detail")))
+                .when(keycloakClient).disableOrganization(anyString());
+
+        mockMvc.perform(post(ENDPOINT + "/" + tenantId + "/disable").with(platformAdmin()))
+                .andExpect(status().isBadGateway())
+                .andExpect(content().string(not(containsString("secret detail"))));
+
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT disabled_at IS NULL FROM tenant WHERE id = ?::uuid", Boolean.class, tenantId)).isTrue();
+    }
+
+    private String createTenantId() throws Exception {
+        String body = mockMvc.perform(post(ENDPOINT).with(platformAdmin()).contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return body.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
 }

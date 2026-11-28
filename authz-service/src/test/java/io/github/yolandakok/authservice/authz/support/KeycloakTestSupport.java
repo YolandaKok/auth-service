@@ -68,6 +68,43 @@ public final class KeycloakTestSupport {
         return requestToken(form);
     }
 
+    /** An access token of the authz-service service account for calling the Admin API directly. */
+    public static String adminApiToken() {
+        return serviceAccountToken();
+    }
+
+    /** Gives a user a permanent password and a complete profile so that a password login can succeed. */
+    public static void makeLoginReady(String userId, String password) {
+        String token = adminApiToken();
+        RestClient admin = RestClient.create(baseUrl());
+        admin.put().uri("/admin/realms/" + REALM + "/users/" + userId)
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("firstName", "Test", "lastName", "User", "emailVerified", true,
+                        "requiredActions", java.util.List.of()))
+                .retrieve().toBodilessEntity();
+        admin.put().uri("/admin/realms/" + REALM + "/users/" + userId + "/reset-password")
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("type", "password", "value", password, "temporary", false))
+                .retrieve().toBodilessEntity();
+    }
+
+    /** The HTTP status of a password-grant token request that asks for the organization scope. */
+    public static int passwordLoginStatus(String email, String password) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", "auth-service-api");
+        form.add("username", email);
+        form.add("password", password);
+        form.add("scope", "openid organization");
+        return RestClient.create(baseUrl()).post()
+                .uri("/realms/" + REALM + "/protocol/openid-connect/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .exchange((request, response) -> response.getStatusCode().value());
+    }
+
     private static String requestToken(MultiValueMap<String, String> form) {
         Map<?, ?> response = RestClient.create(baseUrl()).post()
                 .uri("/realms/" + REALM + "/protocol/openid-connect/token")

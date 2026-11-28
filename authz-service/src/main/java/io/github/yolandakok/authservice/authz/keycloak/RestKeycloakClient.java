@@ -3,8 +3,10 @@ package io.github.yolandakok.authservice.authz.keycloak;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import java.net.URI;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -61,6 +63,63 @@ class RestKeycloakClient implements KeycloakClient {
             // Already gone: deleting is idempotent.
         } catch (RestClientException e) {
             throw new KeycloakUnavailableException("delete organization", e);
+        }
+    }
+
+    @Override
+    public void disableOrganization(String organizationId) {
+        try {
+            String token = accessToken();
+            Map<String, Object> organization = restClient.get()
+                    .uri("/admin/realms/{realm}/organizations/{id}", properties.realm(), organizationId)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() { });
+            if (organization == null) {
+                throw new KeycloakUnavailableException("disable organization", new IllegalStateException("No body"));
+            }
+            // The update replaces the whole organization, so send back what was read with only the flag changed.
+            Map<String, Object> disabled = new HashMap<>(organization);
+            disabled.put("enabled", false);
+            restClient.put()
+                    .uri("/admin/realms/{realm}/organizations/{id}", properties.realm(), organizationId)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(disabled)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Already gone: nothing to disable.
+        } catch (RestClientException e) {
+            throw new KeycloakUnavailableException("disable organization", e);
+        }
+    }
+
+    @Override
+    public void disableUser(String userId) {
+        try {
+            String token = accessToken();
+            Map<String, Object> user = restClient.get()
+                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() { });
+            if (user == null) {
+                throw new KeycloakUnavailableException("disable user", new IllegalStateException("No body"));
+            }
+            Map<String, Object> disabled = new HashMap<>(user);
+            disabled.put("enabled", false);
+            restClient.put()
+                    .uri("/admin/realms/{realm}/users/{id}", properties.realm(), userId)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(disabled)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Already gone: nothing to disable.
+        } catch (RestClientException e) {
+            throw new KeycloakUnavailableException("disable user", e);
         }
     }
 

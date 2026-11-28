@@ -3,12 +3,17 @@ package io.github.yolandakok.authservice.authz.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
 import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
 import java.util.List;
 import java.util.Map;
@@ -123,5 +128,40 @@ class TenantServiceIntegrationTest {
 
         assertThat(jdbcTemplate.queryForList("SELECT name FROM tenant", String.class)).containsExactly("Acme");
         verify(keycloakClient).deleteUser(sharedSubject);
+    }
+
+    @Test
+    void disablingStoresTheTimestampOnlyForThatTenant() {
+        CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
+        CreatedTenantResponse globex = tenantService.createTenant(new CreateTenantRequest("Globex", "gus@globex.test"));
+
+        tenantService.disableTenant(acme.id());
+
+        assertThat(disabledAt(acme.id())).isNotNull();
+        assertThat(disabledAt(globex.id())).isNull();
+        verify(keycloakClient).disableOrganization(organizationId(acme.id()));
+        verify(keycloakClient, never()).disableOrganization(organizationId(globex.id()));
+        verify(keycloakClient, times(1)).disableUser(anyString());
+    }
+
+    @Test
+    void aKeycloakFailureRollsTheDisabledFlagBack() {
+        CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
+        doThrow(new KeycloakUnavailableException("disable organization", new RuntimeException("down")))
+                .when(keycloakClient).disableOrganization(anyString());
+
+        assertThatThrownBy(() -> tenantService.disableTenant(acme.id()))
+                .isInstanceOf(TenantProvisioningException.class);
+
+        assertThat(disabledAt(acme.id())).isNull();
+    }
+
+    private Object disabledAt(UUID tenantId) {
+        return jdbcTemplate.queryForMap("SELECT disabled_at FROM tenant WHERE id = ?", tenantId).get("disabled_at");
+    }
+
+    private String organizationId(UUID tenantId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT keycloak_organization_id FROM tenant WHERE id = ?", String.class, tenantId);
     }
 }

@@ -22,6 +22,22 @@ public interface KeycloakClient {
     void deleteOrganization(String organizationId);
 
     /**
+     * Disables an organization so that its members can no longer authenticate; an unknown id is a no-op and an
+     * already disabled organization stays disabled.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    void disableOrganization(String organizationId);
+
+    /**
+     * Disables a user so that it can no longer authenticate; an unknown id is a no-op. A disabled organization does
+     * not stop its members from logging in, so the members are disabled one by one.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    void disableUser(String userId);
+
+    /**
      * Creates a user with a temporary password (changed at first login), makes it a member of the organization and
      * returns its subject.
      *

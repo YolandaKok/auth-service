@@ -6,6 +6,7 @@ import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableExcep
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantNotFoundException;
 import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
 import io.github.yolandakok.authservice.authz.mapper.TenantMapper;
@@ -13,6 +14,7 @@ import io.github.yolandakok.authservice.authz.model.AppUser;
 import io.github.yolandakok.authservice.authz.model.Tenant;
 import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
 import io.github.yolandakok.authservice.authz.repository.TenantRepository;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -65,6 +67,26 @@ public class TenantService {
         } catch (RuntimeException failure) {
             compensate(tenantId, userId, organizationId);
             throw translate(failure);
+        }
+    }
+
+    /**
+     * Disables a tenant: marks it disabled and disables its Keycloak organization and its users, so that nobody in it
+     * can obtain a token. Repeating the call repairs a half-done state. If Keycloak fails, the database change is
+     * rolled back.
+     */
+    @Transactional
+    public void disableTenant(UUID tenantId) {
+        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(TenantNotFoundException::new);
+        tenant.disable(Instant.now());
+        tenantRepository.saveAndFlush(tenant);
+        try {
+            keycloakClient.disableOrganization(tenant.getKeycloakOrganizationId());
+            for (AppUser user : appUserRepository.findByTenantId(tenantId)) {
+                keycloakClient.disableUser(user.getId().toString());
+            }
+        } catch (KeycloakUnavailableException failure) {
+            throw new TenantProvisioningException(failure);
         }
     }
 

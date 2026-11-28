@@ -133,6 +133,61 @@ class CreateTenantEndToEndTest {
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM tenant", Integer.class)).isZero();
     }
 
+    @Test
+    void disablingATenantStopsItsUsersFromLoggingInAndLeavesAnotherTenantAlone() throws Exception {
+        String token = KeycloakTestSupport.platformAdminToken();
+        String acmeEmail = uniqueEmail();
+        String globexEmail = uniqueEmail();
+        String password = "Pw-" + UUID.randomUUID();
+        Map<String, Object> acme = createTenant(token, "Acme " + UUID.randomUUID(), acmeEmail);
+        Map<String, Object> globex = createTenant(token, "Globex " + UUID.randomUUID(), globexEmail);
+        KeycloakTestSupport.makeLoginReady(userId(acmeEmail), password);
+        KeycloakTestSupport.makeLoginReady(userId(globexEmail), password);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(acmeEmail, password)).isEqualTo(200);
+
+        mockMvc.perform(post(ENDPOINT + "/" + acme.get("id") + "/disable")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        assertThat(KeycloakTestSupport.passwordLoginStatus(acmeEmail, password)).isNotEqualTo(200);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(globexEmail, password)).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT disabled_at IS NOT NULL FROM tenant WHERE id = ?", Boolean.class,
+                UUID.fromString((String) acme.get("id")))).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT disabled_at IS NULL FROM tenant WHERE id = ?", Boolean.class,
+                UUID.fromString((String) globex.get("id")))).isTrue();
+        assertThat(organizationEnabled(acme)).isFalse();
+        assertThat(organizationEnabled(globex)).isTrue();
+    }
+
+    @Test
+    void aTokenWithoutThePlatformAdminRoleCannotDisableATenant() throws Exception {
+        Map<String, Object> acme = createTenant(
+                KeycloakTestSupport.platformAdminToken(), "Acme " + UUID.randomUUID(), uniqueEmail());
+
+        mockMvc.perform(post(ENDPOINT + "/" + acme.get("id") + "/disable")
+                        .header("Authorization", "Bearer " + KeycloakTestSupport.serviceAccountToken()))
+                .andExpect(status().isForbidden());
+
+        assertThat(organizationEnabled(acme)).isTrue();
+    }
+
+    private String userId(String email) {
+        return jdbcTemplate.queryForObject("SELECT id::text FROM app_user WHERE email = ?", String.class, email);
+    }
+
+    private boolean organizationEnabled(Map<String, Object> tenant) {
+        String organizationId = jdbcTemplate.queryForObject(
+                "SELECT keycloak_organization_id FROM tenant WHERE id = ?", String.class,
+                UUID.fromString((String) tenant.get("id")));
+        String adminToken = KeycloakTestSupport.serviceAccountToken();
+        Map<String, Object> organization = RestClient.create(KeycloakTestSupport.baseUrl()).get()
+                .uri("/admin/realms/" + KeycloakTestSupport.REALM + "/organizations/" + organizationId)
+                .headers(headers -> headers.setBearerAuth(adminToken)).retrieve().body(Map.class);
+        return Boolean.TRUE.equals(organization.get("enabled"));
+    }
+
     private Map<String, Object> createTenant(String token, String name, String adminEmail) throws Exception {
         MvcResult result = mockMvc.perform(post(ENDPOINT)
                         .header("Authorization", "Bearer " + token)

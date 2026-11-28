@@ -105,6 +105,59 @@ class KeycloakClientIntegrationTest {
     }
 
     @Test
+    void disablingAnOrganizationMarksItDisabledAndLeavesOthersAlone() {
+        String disabledOrganizationId = client.createOrganization(uniqueAlias(), "Org to disable");
+        String otherOrganizationId = client.createOrganization(uniqueAlias(), "Org left alone");
+
+        client.disableOrganization(disabledOrganizationId);
+        client.disableOrganization(disabledOrganizationId);
+
+        Map<?, ?> organization =
+                adminGet("/admin/realms/" + REALM + "/organizations/" + disabledOrganizationId, Map.class);
+        assertThat(organization.get("enabled")).isEqualTo(false);
+        assertThat(organization.get("alias")).isNotNull();
+        Map<?, ?> otherOrganization =
+                adminGet("/admin/realms/" + REALM + "/organizations/" + otherOrganizationId, Map.class);
+        assertThat(otherOrganization.get("enabled")).isEqualTo(true);
+    }
+
+    /**
+     * Finding of story 1.5: a disabled organization alone does not stop its members from getting a token, so the
+     * members themselves are disabled.
+     */
+    @Test
+    void aDisabledOrganizationStillLetsItsMembersLogInUntilTheUsersAreDisabled() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org with a member");
+        String email = uniqueEmail();
+        String otherEmail = uniqueEmail();
+        String password = "Pw-" + UUID.randomUUID();
+        String subject = client.createMemberWithTemporaryPassword(organizationId, email, "Tmp-1");
+        String otherSubject = client.createMemberWithTemporaryPassword(
+                client.createOrganization(uniqueAlias(), "Other org for login"), otherEmail, "Tmp-2");
+        KeycloakTestSupport.makeLoginReady(subject, password);
+        KeycloakTestSupport.makeLoginReady(otherSubject, password);
+
+        client.disableOrganization(organizationId);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(email, password)).isEqualTo(200);
+
+        client.disableUser(subject);
+        client.disableUser(subject);
+
+        assertThat(KeycloakTestSupport.passwordLoginStatus(email, password)).isNotEqualTo(200);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(otherEmail, password)).isEqualTo(200);
+    }
+
+    @Test
+    void disablingAnUnknownUserIsANoOp() {
+        assertThatCode(() -> client.disableUser(UUID.randomUUID().toString())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void disablingAnUnknownOrganizationIsANoOp() {
+        assertThatCode(() -> client.disableOrganization(UUID.randomUUID().toString())).doesNotThrowAnyException();
+    }
+
+    @Test
     void reportsKeycloakFailuresWithoutKeycloakText() {
         RestKeycloakClient wrongSecret = clientFor(baseUrl, "wrong-" + UUID.randomUUID());
         RestKeycloakClient unreachable = clientFor("http://localhost:1", CLIENT_SECRET);

@@ -30,6 +30,9 @@ public class Tenant implements Persistable<UUID> {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "disabled_at")
+    private Instant disabledAt;
+
     // The id is assigned by the service, so Spring Data must persist (insert), never merge: a merge would
     // silently overwrite an existing row that has the same id.
     @Transient
@@ -67,6 +70,21 @@ public class Tenant implements Persistable<UUID> {
 
     public String getKeycloakOrganizationId() {
         return keycloakOrganizationId;
+    }
+
+    public boolean isDisabled() {
+        return disabledAt != null;
+    }
+
+    public Instant getDisabledAt() {
+        return disabledAt;
+    }
+
+    /** Marks the tenant disabled; a tenant that is already disabled keeps its original timestamp. */
+    public void disable(Instant when) {
+        if (disabledAt == null) {
+            this.disabledAt = when;
+        }
     }
 
     public Instant getCreatedAt() {

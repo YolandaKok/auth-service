@@ -15,6 +15,8 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -52,5 +54,26 @@ public class TenantController {
     public ResponseEntity<CreatedTenantResponse> createTenant(@Valid @RequestBody CreateTenantRequest request) {
         CreatedTenantResponse created = tenantService.createTenant(request);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(created);
+    }
+
+    @PostMapping("/{tenantId}/disable")
+    @Operation(summary = "Disable a tenant",
+            description = "Marks the tenant disabled and disables its Keycloak organization and users, so that nobody "
+                    + "in it can authenticate. Other tenants are unaffected. Repeating the call is safe. Requires the "
+                    + "platform-admin role.")
+    @ApiResponse(responseCode = "204", description = "Tenant disabled")
+    @ApiResponse(responseCode = "400", description = "The tenant id is not a valid UUID",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "403", description = "The caller is not a Platform Admin",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "404", description = "The tenant does not exist",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "502", description = "The identity provider could not complete the request",
+            content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> disableTenant(@PathVariable UUID tenantId) {
+        tenantService.disableTenant(tenantId);
+        return ResponseEntity.noContent().build();
     }
 }
