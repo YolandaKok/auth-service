@@ -1,0 +1,136 @@
+<!-- bmad:context -->
+<!-- Verified 2026-11-26 against 87e39d6. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+
+## auth-service
+
+Reference implementation of multi-tenant role-based authorization on Keycloak 26.8.2 (Organizations), Spring Boot 4.2.0 and Spring Security, with a React/Redux admin UI. Planning (PRD, architecture spine AD-1..AD-16, UX spines, epics, stories, `sprint-status.yaml`) lives in `_bmad-output/`, which is gitignored and local only.
+
+## Policy
+
+- Never push to `develop` or `main`; work on `feature/<story-key>` branches from `develop` and open PRs to `develop`.
+- Use conventional commits (`feat:`, `fix:`, `chore:`).
+- Reply to the user in Greek; write code, comments, docs and commit messages in English.
+- Never modify `_bmad/` or `.claude/skills/` (BMad tooling).
+- Never commit secrets; configuration comes from environment variables. Never log tokens, log tenant ID and subject instead.
+
+## Where things are
+
+- Build contract: `_bmad-output/planning-artifacts/architecture/architecture-auth-service-2026-11-26/ARCHITECTURE-SPINE.md`; stories in `_bmad-output/implementation-artifacts/<N-M-slug>.md`, status in `sprint-status.yaml`.
+- Keycloak prototype and its findings: `deploy/prototype/README.md`.
+
+## Backend Rules
+
+## Running and verifying
+
+- Java 25 is required; Maven 3.9.9 comes from the wrapper. Build and test: `./mvnw verify` at the root (the authz-service test uses Testcontainers, so Docker must be running).
+- This machine has Java 17, so build inside Docker instead: `docker run --rm -v "$PWD":/w -v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /w eclipse-temurin:25-jdk ./mvnw -B verify` (add `-v authsvc-m2:/root/.m2` to cache dependencies). Without the host override, Testcontainers cannot reach Ryuk on Docker Desktop.
+- Smoke tests (need the product stack running): `set -a; . deploy/.env; set +a; SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 ./mvnw -B -Psmoke -pl smoke-tests verify` (`PLATFORM_ADMIN_PASSWORD` and `AUTHZ_SERVICE_CLIENT_SECRET` come from `deploy/.env`; none of the smoke variables has a default). From the Docker build pass `-e PLATFORM_ADMIN_PASSWORD -e AUTHZ_SERVICE_CLIENT_SECRET -e SMOKE_KEYCLOAK_URL=http://host.docker.internal:18180`. The `smoke` profile keeps them out of the default build. CI runs the same on every pull request and on `main` (`.github/workflows/`).
+- API documentation: Swagger UI at `http://127.0.0.1:18081/swagger-ui.html` and the OpenAPI description at `/v3/api-docs` (both public, no token). Keycloak's public URL is fixed to `http://localhost:18180` in Compose, so the issuer of every token is `http://localhost:18180/realms/authservice`; authz-service reads the key set from `keycloak:8080`.
+- Local SonarQube analysis (stack up first): `bash deploy/sonarqube-bootstrap.sh` once (changes the admin password to `SONARQUBE_ADMIN_PASSWORD` from `deploy/.env` and stores `SONAR_TOKEN` there; rerun anytime), then `set -a; . deploy/.env; set +a; SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 ./mvnw -B -Psmoke verify sonar:sonar`. From the Docker build add `-e SONAR_TOKEN -e SMOKE_BASE_URL=http://host.docker.internal:18081 -e SMOKE_KEYCLOAK_URL=http://host.docker.internal:18180 -e PLATFORM_ADMIN_PASSWORD -e AUTHZ_SERVICE_CLIENT_SECRET` to the `docker run` and `-Dsonar.host.url=http://host.docker.internal:19000 -Psmoke verify sonar:sonar` to the Maven command. The report is at `http://127.0.0.1:19000/dashboard?id=auth-service`. SonarQube is not a CI gate, but `./mvnw verify` fails when line coverage of `authz-service` or `demo-app` drops below 60% (JaCoCo; `*Application` classes excluded). Add tests, never lower the limit.
+- SonarQube Cloud analysis in CI (informational, the quality gate does not fail the build): the `stack` job of both workflows runs `./mvnw -B -Psmoke verify` (blocking) and then, as a separate non-blocking step, `./mvnw -B -Psmoke sonar:sonar` against `https://sonarcloud.io` when the repository secret `SONAR_TOKEN` is set, and the plain smoke run otherwise. The token is passed as `-Dsonar.token`: the `SONAR_TOKEN` environment variable alone was rejected by SonarQube Cloud (`Not authorized or organization not found`). One-time setup in SonarQube Cloud: import the repository, turn Automatic Analysis off, create a token, then add the secret `SONAR_TOKEN` and the repository variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` in GitHub. Local analysis above is unchanged.
+- Keycloak realm `authservice` is imported by Compose from `deploy/keycloak/authservice-realm.json`. Get a Platform Admin token with `curl -s -d grant_type=password -d client_id=auth-service-api -d username=platform-admin --data-urlencode "password=$PLATFORM_ADMIN_PASSWORD" 127.0.0.1:18180/realms/authservice/protocol/openid-connect/token` (the password is in `deploy/.env`).
+- Keycloak prototype: `docker compose -f deploy/prototype/docker-compose.yml up -d`, then `bash deploy/prototype/verify.sh`, then `... down -v`. Host ports 18080 and 18025, because 8081 is taken by other containers here.
+- Product stack: `cp deploy/.env.example deploy/.env` (gitignored; compose refuses to start without it), then `docker compose -f deploy/docker-compose.yml up -d --build --wait`, check `curl -s 127.0.0.1:18081/actuator/health`, and `... down -v` to stop. Host ports (loopback): Postgres 15432, Keycloak 18180, authz-service 18081, SonarQube 19000.
+
+## Conventions that differ from defaults
+
+- The tenant comes only from the verified JWT organization claim; no endpoint accepts a tenant or user ID that selects the acting tenant. Unresolvable tenant means deny.
+- Only repositories apply `tenant_id` filters, taking the tenant from `TenantContext`. Never filter by tenant in services or controllers.
+- Only authz-service talks to Keycloak administration, through the `KeycloakClient` interface. Never call the Admin API from elsewhere.
+- Effective permissions come from the one function in `HierarchyService`. Never recompute them elsewhere, and the UI never computes permissions.
+- Schema changes only through Flyway migrations. Errors are RFC 9457 problem details.
+- Every tenant-scoped API needs an automated cross-tenant negative test.
+- Every new endpoint gets a REST Assured smoke test in `smoke-tests/` that runs against the Compose stack (the happy path plus 401 and 403, using tokens from the imported Keycloak realm), in the same story that adds the endpoint.
+- Every new endpoint is documented through Swagger: the generated OpenAPI description (springdoc-openapi, with Swagger UI) lists it with a summary, its request and response schemas and its problem-detail error responses, in the same story that adds the endpoint.
+- The root `README.md` always says how to build and run the application (prerequisites, build and test commands, how to start the stack, ports, required configuration and environment variables, how to run the smoke tests). Any change that alters one of these (a command, a port, a variable, a dependency, a module, a profile, a Compose service) updates `README.md` in the same story; create it if it is missing. Keep it consistent with the commands in this file.
+
+## Known pitfalls
+
+- Keycloak emits the `organization` claim only when the `organization` scope is requested explicitly, and as an array of aliases.
+- Keycloak allows one user in several organizations, and linking an IdP defaults to `autoMembership=true`. The service must enforce one tenant and set auto-membership off.
+- Keycloak 26.8.2 returns 401 "Expected audience not available in the token" from the Admin API unless the calling client has the `kc-admin-api` client scope as a default scope. Realm import substitutes `${ENV_VAR}` placeholders but does not fail when one is unset, so Compose guards the variables with `${VAR:?}`.
+- Disabling a Keycloak organization does not stop its members from getting tokens (verified on 26.8.2). Disabling a tenant therefore also disables each member user (members listed by `KeycloakClient.memberIds`, not from `app_user`) through `KeycloakClient.disableUser`.
+- Invitation links are single-use; "Action expired" after clicking means it was already consumed.
+
+<!-- /bmad:context -->
+
+## Spring Boot conventions
+
+- No hardcoded configuration values (URLs, realms, client IDs, timeouts, limits, feature flags). Define each in `application.properties` and inject it through `@Validated` `@ConfigurationProperties` classes (or `@Value` for a single value), so a missing or invalid value fails at startup. Environment-specific values use `${ENV_VAR:default}`; secrets use `${ENV_VAR}` with no default. Keycloak realm, client and admin properties are bound and read only in the `keycloak` package; the one exception is the resource server issuer URI and key set URI in Spring's own `spring.security.oauth2.resourceserver.jwt.issuer-uri` and `jwk-set-uri`.
+- In `authz-service`, use the packages named in the architecture spine: `web`, `service`, `repository`, `model` (JPA entities) and `keycloak`, plus `config`, `dto`, `mapper` (MapStruct mappers) and `exception`. Each package has one job, and a class lives only in the package that owns its kind:
+  - `web` holds REST controllers and nothing else: no configuration, no exception handler, no filter, no helper.
+  - `config` holds everything that configures the application: Spring `@Configuration` classes, the security configuration with its `AuthenticationEntryPoint` and `AccessDeniedHandler`, the OpenAPI configuration and the request-logging filter. The one exception is the Keycloak connection properties, which stay in `keycloak` as the Spring Boot conventions above require.
+  - `dto` holds every request, response and other data transfer object (records), and nothing else.
+  - `exception` holds every custom exception class (domain exceptions and the exceptions thrown by the `keycloak` package) and the global exception handler with the problem-detail helpers it uses; never put an exception beside the code that throws it.
+  - Controllers call services, services call repositories, and only repositories touch the database. Do not create `controller` or `entity` packages. Do not create `package-info.java` files. `demo-app` never has a `keycloak` package.
+- Never return a JPA entity from a controller or accept one as a request body. Controllers take and return DTOs, and MapStruct mappers (`@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)`) in the `mapper` package convert between entities and DTOs. Do not write mapping code by hand. Request DTOs never carry a tenant ID, and mappers ignore the entity's `tenantId`, which the repository sets from `TenantContext`.
+- CSRF protection is disabled only because the API authenticates solely by a bearer token in the `Authorization` header: no cookie, session, form login, basic authentication, or token in the URL or form body (`StatelessSecurityEndToEndTest` proves it). Never add cookie-based authentication, `formLogin`, `httpBasic`, `rememberMe`, `oauth2Login` or session state to authz-service without re-enabling CSRF protection first. The admin UI keeps its access token in memory and sends it in the `Authorization` header, never in a cookie.
+- Handle errors in one `@RestControllerAdvice` global exception handler that extends `ResponseEntityExceptionHandler` and returns RFC 9457 `ProblemDetail` responses. The security `AuthenticationEntryPoint` and `AccessDeniedHandler` also write `ProblemDetail`, so 401 and 403 responses (including an unresolvable tenant) have the same shape. Controllers do not catch exceptions or build error responses themselves. `detail` never contains exception messages or stack traces, and never reveals that a resource exists in another tenant.
+- Custom exceptions take the input that failed and put it in their message (the tenant id, name, organization id, alias or email, never a secret, token or password), for example `Tenant <id> not found`, never a generic sentence. The response `detail` stays a fixed sentence.
+- Repeated URI path parts in a client (for example the Keycloak Admin API `/admin/realms/{realm}/organizations`) are `private static final String` constants, composed from each other (`ORGANIZATION = ORGANIZATIONS + "/{id}"`); never repeat the literal.
+- Repository lookups that may find nothing return `Optional`. Services resolve them with `orElseThrow(...)` using a domain exception that the global handler maps, and never call `Optional.get()` or return `null`.
+- Log every HTTP request and response at `DEBUG` level (method, path without query string, status, duration, tenant ID and subject) through a single filter that runs after the Spring Security filter chain, so tenant and subject are resolved; log them as `anonymous` when they are not. The level is set in `application.properties`. Never log headers, cookies, tokens, query strings or request and response bodies.
+
+## Frontend Rules
+
+* **Dependencies:** commit `package-lock.json` and install with `npm ci --ignore-scripts` (CI and docs), never plain `npm install`; this locks resolved versions and keeps dependency lifecycle scripts from running. Update the lockfile with `npm install --package-lock-only --ignore-scripts` when `package.json` changes.
+
+This file provides architectural rules, coding standards, and conventions for AI coding agents working on this React repository.
+
+## 1. Tech Stack & Core Libraries
+* **Framework:** React (Functional Components, Hooks, TypeScript)
+* **UI Library:** Material UI (MUI v5/v6) with Emotion (`@emotion/react`, `@emotion/styled`)
+* **Routing:** React Router (`react-router-dom` v6+)
+* **State Management:** Redux Toolkit (`@reduxjs/toolkit`, `react-redux`)
+
+## 2. Project Structure
+Maintain a feature-based folder architecture:
+```text
+src/
+├── app/                 # Redux store setup, root reducer, typed hooks (useAppDispatch, useAppSelector)
+├── components/          # Shared, reusable UI components (buttons, modals, layout wrappers)
+├── features/            # Feature-specific modules (slices, API calls, feature components)
+│   └── [featureName]/
+│       ├── components/  # Components specific to this feature
+│       ├── [feature]Slice.ts
+│       └── [feature]Types.ts
+├── hooks/               # Custom global React hooks
+├── layouts/             # Page layouts (MainLayout, AuthLayout)
+├── pages/               # Route-level page components
+├── routes/              # Router configuration and protected route guards
+├── theme/               # MUI theme configuration, palette, typography, component overrides
+└── utils/               # Helper functions, constants, formatters
+```
+
+## 3. Material UI (MUI) Guidelines
+* **Styling Approach:** Use the `sx` prop for one-off component styles and `styled()` from `@mui/material/styles` for reusable styled components. Do not use legacy `makeStyles` or raw `.css` files.
+* **Theme Usage:** Always reference theme tokens (e.g., `theme.palette.primary.main`, `spacing(2)`) instead of hardcoded hex colors or pixel values.
+* **Responsiveness:** Use MUI's `Box`, `Stack`, and `Grid2` components along with theme breakpoint helpers (`sx={{ p: { xs: 2, md: 4 } }}`).
+* **Icons:** Import icons individually using tree-shakeable paths (e.g., `import AddIcon from '@mui/icons-material/Add'`) rather than barrel imports.
+
+## 4. Redux Toolkit (State Management)
+* **Typed Hooks:** Always use the pre-typed `useAppDispatch` and `useAppSelector` hooks from `src/app/hooks.ts`. Never use plain `useDispatch` or `useSelector`.
+* **Slices:** Use `createSlice` for synchronous state updates. Keep state normalized and minimal.
+* **Async Logic:** Use `createAsyncThunk` or RTK Query for API calls. Handle `pending`, `fulfilled`, and `rejected` states cleanly inside `extraReducers`.
+* **Selectors:** Co-locate memoized selectors (`createSelector`) inside the respective slice file when deriving data.
+
+## 5. React Router Conventions
+* **Route Definitions:** Define routes centrally in `src/routes/` using `createBrowserRouter`.
+* **Code Splitting:** Use `React.lazy()` and `<Suspense>` for route-level page components to optimize bundle size.
+* **Navigation:** Use the `<Link>` component (combined with MUI's `Link` or `Button` via the `component` prop) for internal navigation. Use `useNavigate` only for programmatic redirects (e.g., after form submission).
+* **Route Guards:** Wrap authenticated routes in a dedicated `<ProtectedRoute>` layout component rather than checking auth inside every page.
+
+## 6. Component & TypeScript Standards
+* **Strict Typing:** Avoid `any`. Define explicit `interface` or `type` definitions for all component props, Redux state, and API payloads.
+* **Component Design:** Keep components small and focused on a single responsibility. Extract complex business logic into custom hooks or Redux thunks.
+* **Naming Conventions:**
+    * Components & Pages: `PascalCase` (e.g., `UserProfileCard.tsx`)
+    * Hooks & Utilities: `camelCase` (e.g., `useAuthStatus.ts`)
+    * Redux Slices: `camelCase` ending in `Slice` (e.g., `authSlice.ts`)
+
+## 7. Do's and Don'ts for Agents
+* **DO** check existing components in `src/components/` and theme overrides in `src/theme/` before creating new UI primitives.
+* **DO** handle loading and error states visually using MUI `<CircularProgress>`, `<Skeleton>`, or `<Alert>` components.
+* **DON'T** mutate Redux state outside of `createSlice` or `createReducer` (which use Immer under the hood).
+* **DON'T** use inline `style={{}}` attributes when MUI's `sx` prop is available.
+* **DON'T** fetch data directly inside `useEffect` if it belongs in global Redux state or RTK Query.

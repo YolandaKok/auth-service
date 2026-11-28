@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>io.github.yolandakok.authservice</groupId>
+    <artifactId>auth-service-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>auth-service</name>
+    <description>Multi-tenant role-based authorization on Keycloak Organizations</description>
+
+    <modules>
+        <module>authz-service</module>
+        <module>demo-app</module>
+    </modules>
+
+    <properties>
+        <java.version>25</java.version>
+        <!-- Not managed by the Spring Boot BOM -->
+        <mapstruct.version>1.6.3</mapstruct.version>
+        <rest-assured.version>6.3.0</rest-assured.version>
+        <springdoc.version>3.2.1</springdoc.version>
+        <!-- Neither plugin is managed by the Spring Boot BOM -->
+        <jacoco.version>0.8.16</jacoco.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+        <jacoco.minimum.line.coverage>0.60</jacoco.minimum.line.coverage>
+        <!-- Local SonarQube analysis only (never a CI gate); the token comes from SONAR_TOKEN -->
+        <sonar.host.url>http://localhost:19000</sonar.host.url>
+        <sonar.projectKey>auth-service</sonar.projectKey>
+        <sonar.projectName>auth-service</sonar.projectName>
+        <!-- Same exclusion as the JaCoCo check: classes that only start the application -->
+        <sonar.coverage.exclusions>**/*Application.java</sonar.coverage.exclusions>
+    </properties>
+
+    <profiles>
+        <!-- Smoke tests need a running Compose stack, so they are opt-in: ./mvnw -Psmoke -pl smoke-tests verify -->
+        <profile>
+            <id>smoke</id>
+            <modules>
+                <module>smoke-tests</module>
+            </modules>
+        </profile>
+    </profiles>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.mapstruct</groupId>
+                <artifactId>mapstruct</artifactId>
+                <version>${mapstruct.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.rest-assured</groupId>
+                <artifactId>rest-assured</artifactId>
+                <version>${rest-assured.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <configuration>
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>org.mapstruct</groupId>
+                                <artifactId>mapstruct-processor</artifactId>
+                                <version>${mapstruct.version}</version>
+                            </path>
+                        </annotationProcessorPaths>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

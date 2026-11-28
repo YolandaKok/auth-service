@@ -1,0 +1,20 @@
+# Throwaway stack for the Story 1.1 Keycloak Organizations prototype. Not the product stack.
+name: authproto
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./authproto-realm.json:/opt/keycloak/data/import/authproto-realm.json:ro
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:18025:8025"

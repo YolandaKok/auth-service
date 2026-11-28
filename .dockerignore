@@ -1,0 +1,9 @@
+**/target/
+.git/
+.idea/
+.claude/
+_bmad/
+_bmad-output/
+deploy/
+admin-ui/
+smoke-tests/

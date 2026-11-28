@@ -42,3 +42,9 @@ build/
 .idea
 _bmad
 _bmad-output
+
+### Local stack secrets
+deploy/.env
+
+### SonarQube scanner output
+.sonar/
