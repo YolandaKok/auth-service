@@ -82,8 +82,7 @@ jobs:
             -Dsonar.host.url=https://sonarcloud.io \
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }} \
-            -Dsonar.token="$SONAR_TOKEN" \
-            -Dsonar.verbose=true
+            -Dsonar.token="$SONAR_TOKEN"
       - name: Show stack logs on failure
         if: failure()
         run: docker compose -f deploy/docker-compose.yml logs --no-color
