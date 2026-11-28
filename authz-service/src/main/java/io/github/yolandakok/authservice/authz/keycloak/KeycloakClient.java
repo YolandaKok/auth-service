@@ -2,6 +2,7 @@ package io.github.yolandakok.authservice.authz.keycloak;
 
 import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
+import java.util.List;
 
 /**
  * The only way the rest of the service talks to Keycloak administration. Signatures use neutral types so that
@@ -22,12 +23,21 @@ public interface KeycloakClient {
     void deleteOrganization(String organizationId);
 
     /**
-     * Disables an organization so that its members can no longer authenticate; an unknown id is a no-op and an
-     * already disabled organization stays disabled.
+     * Marks an organization disabled; an unknown id is a no-op and an already disabled organization stays disabled.
+     * This does not stop its members from authenticating: disable them with {@link #disableUser}, using
+     * {@link #memberIds} for the list.
      *
      * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
      */
     void disableOrganization(String organizationId);
+
+    /**
+     * Returns the subjects of every member of an organization, as Keycloak knows them; an unknown id gives an empty
+     * list.
+     *
+     * @throws KeycloakUnavailableException if Keycloak cannot be reached or rejects the call
+     */
+    List<String> memberIds(String organizationId);
 
     /**
      * Disables a user so that it can no longer authenticate; an unknown id is a no-op. A disabled organization does

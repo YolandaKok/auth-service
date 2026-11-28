@@ -105,6 +105,22 @@ public final class KeycloakTestSupport {
                 .exchange((request, response) -> response.getStatusCode().value());
     }
 
+    /** The OAuth error of a failed password login (for example {@code invalid_grant}), or null when it succeeded. */
+    public static String passwordLoginError(String email, String password) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", "auth-service-api");
+        form.add("username", email);
+        form.add("password", password);
+        form.add("scope", "openid organization");
+        return RestClient.create(baseUrl()).post()
+                .uri("/realms/" + REALM + "/protocol/openid-connect/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .exchange((request, response) -> response.getStatusCode().is2xxSuccessful()
+                        ? null : (String) response.bodyTo(Map.class).get("error"));
+    }
+
     private static String requestToken(MultiValueMap<String, String> form) {
         Map<?, ?> response = RestClient.create(baseUrl()).post()
                 .uri("/realms/" + REALM + "/protocol/openid-connect/token")

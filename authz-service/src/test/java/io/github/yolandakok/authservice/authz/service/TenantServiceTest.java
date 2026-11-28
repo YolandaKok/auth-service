@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -185,9 +186,7 @@ class TenantServiceTest {
         Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
         UUID second = UUID.randomUUID();
-        when(appUserRepository.findByTenantId(TENANT_ID)).thenReturn(List.of(
-                new AppUser(SUBJECT, TENANT_ID, "dana@acme.test", true),
-                new AppUser(second, TENANT_ID, "sam@acme.test", false)));
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of(SUBJECT.toString(), second.toString()));
 
         service.disableTenant(TENANT_ID);
 
@@ -202,7 +201,7 @@ class TenantServiceTest {
     void disablingAgainKeepsTheFirstTimestampAndCallsKeycloakAgain() {
         Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
         when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
-        when(appUserRepository.findByTenantId(TENANT_ID)).thenReturn(List.of());
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of());
 
         service.disableTenant(TENANT_ID);
         Instant first = tenant.getDisabledAt();
@@ -234,6 +233,21 @@ class TenantServiceTest {
                 .isInstanceOf(TenantProvisioningException.class)
                 .hasMessageContaining("disable")
                 .hasMessageContaining(TENANT_ID.toString());
+    }
+
+    @Test
+    void aFailureWhileDisablingASecondMemberIsReportedAsAProvisioningFailure() {
+        Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of("user-1", "user-2"));
+        doNothing().doThrow(new KeycloakUnavailableException("disable user", "user-2", new RuntimeException("x")))
+                .when(keycloakClient).disableUser(anyString());
+
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantProvisioningException.class)
+                .hasMessageContaining(TENANT_ID.toString());
+
+        verify(keycloakClient).disableUser("user-1");
     }
 
     private void givenFreeNameAndPassword() {

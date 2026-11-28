@@ -123,7 +123,8 @@ class KeycloakClientIntegrationTest {
 
     /**
      * Finding of story 1.5: a disabled organization alone does not stop its members from getting a token, so the
-     * members themselves are disabled.
+     * members themselves are disabled. This test is a canary: if a newer Keycloak makes the first assertion fail, the
+     * extra member disabling in {@code TenantService.disableTenant} may no longer be needed.
      */
     @Test
     void aDisabledOrganizationStillLetsItsMembersLogInUntilTheUsersAreDisabled() {
@@ -143,8 +144,18 @@ class KeycloakClientIntegrationTest {
         client.disableUser(subject);
         client.disableUser(subject);
 
-        assertThat(KeycloakTestSupport.passwordLoginStatus(email, password)).isNotEqualTo(200);
+        assertThat(KeycloakTestSupport.passwordLoginError(email, password)).isEqualTo("invalid_grant");
         assertThat(KeycloakTestSupport.passwordLoginStatus(otherEmail, password)).isEqualTo(200);
+    }
+
+    @Test
+    void listsTheMembersOfAnOrganizationAndNothingForAnUnknownOne() {
+        String organizationId = client.createOrganization(uniqueAlias(), "Org with two members");
+        String first = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Tmp-1");
+        String second = client.createMemberWithTemporaryPassword(organizationId, uniqueEmail(), "Tmp-2");
+
+        assertThat(client.memberIds(organizationId)).containsExactlyInAnyOrder(first, second);
+        assertThat(client.memberIds(UUID.randomUUID().toString())).isEmpty();
     }
 
     @Test

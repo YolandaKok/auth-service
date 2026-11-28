@@ -31,6 +31,8 @@ class RestKeycloakClient implements KeycloakClient {
     private static final String USER = USERS + "/{id}";
     private static final String TOKEN = "/realms/{realm}/protocol/openid-connect/token";
 
+    private static final int MEMBER_PAGE = 10_000;
+
     private final KeycloakProperties properties;
     private final RestClient restClient;
 
@@ -103,6 +105,23 @@ class RestKeycloakClient implements KeycloakClient {
     }
 
     @Override
+    public List<String> memberIds(String organizationId) {
+        try {
+            String token = accessToken();
+            List<Map<String, Object>> members = restClient.get()
+                    .uri(ORGANIZATION_MEMBERS + "?first={first}&max={max}", properties.realm(), organizationId, 0, MEMBER_PAGE)
+                    .headers(headers -> headers.setBearerAuth(token))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<Map<String, Object>>>() { });
+            return members == null ? List.of() : members.stream().map(member -> (String) member.get("id")).toList();
+        } catch (HttpClientErrorException.NotFound e) {
+            return List.of();
+        } catch (RestClientException e) {
+            throw new KeycloakUnavailableException("list organization members", organizationId, e);
+        }
+    }
+
+    @Override
     public void disableUser(String userId) {
         try {
             String token = accessToken();
@@ -148,10 +167,10 @@ class RestKeycloakClient implements KeycloakClient {
     @Override
     public String createMemberWithTemporaryPassword(String organizationId, String email, String temporaryPassword) {
         String token = fetchAccessToken("create member");
-        if (userExists(token, email)) {
+        if (userExists(token, organizationId, email)) {
             throw new KeycloakUserAlreadyExistsException(email);
         }
-        String userId = createUser(token, email, temporaryPassword);
+        String userId = createUser(token, organizationId, email, temporaryPassword);
         try {
             restClient.post()
                     .uri(ORGANIZATION_MEMBERS, properties.realm(), organizationId)
@@ -167,7 +186,7 @@ class RestKeycloakClient implements KeycloakClient {
         return userId;
     }
 
-    private boolean userExists(String token, String email) {
+    private boolean userExists(String token, String organizationId, String email) {
         try {
             List<?> users = restClient.get()
                     .uri(USERS + "?email={email}&exact=true", properties.realm(), email)
@@ -176,11 +195,11 @@ class RestKeycloakClient implements KeycloakClient {
                     .body(List.class);
             return users != null && !users.isEmpty();
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("look up user", email, e);
+            throw new KeycloakUnavailableException("look up user", "organization " + organizationId, e);
         }
     }
 
-    private String createUser(String token, String email, String temporaryPassword) {
+    private String createUser(String token, String organizationId, String email, String temporaryPassword) {
         Map<String, Object> user = Map.of(
                 "username", email,
                 "email", email,
@@ -194,14 +213,14 @@ class RestKeycloakClient implements KeycloakClient {
                     .body(user)
                     .retrieve()
                     .toBodilessEntity();
-            return idFromLocation(response, "create user", email);
+            return idFromLocation(response, "create user", "organization " + organizationId);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode() == HttpStatus.CONFLICT) {
                 throw new KeycloakUserAlreadyExistsException(email);
             }
-            throw new KeycloakUnavailableException("create user", email, e);
+            throw new KeycloakUnavailableException("create user", "organization " + organizationId, e);
         } catch (RestClientException e) {
-            throw new KeycloakUnavailableException("create user", email, e);
+            throw new KeycloakUnavailableException("create user", "organization " + organizationId, e);
         }
     }
 

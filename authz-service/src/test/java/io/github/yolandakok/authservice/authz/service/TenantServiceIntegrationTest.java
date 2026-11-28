@@ -134,6 +134,7 @@ class TenantServiceIntegrationTest {
     void disablingStoresTheTimestampOnlyForThatTenant() {
         CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
         CreatedTenantResponse globex = tenantService.createTenant(new CreateTenantRequest("Globex", "gus@globex.test"));
+        when(keycloakClient.memberIds(organizationId(acme.id()))).thenReturn(List.of("member-1"));
 
         tenantService.disableTenant(acme.id());
 
@@ -149,6 +150,19 @@ class TenantServiceIntegrationTest {
         CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
         doThrow(new KeycloakUnavailableException("disable organization", "target-1", new RuntimeException("down")))
                 .when(keycloakClient).disableOrganization(anyString());
+
+        assertThatThrownBy(() -> tenantService.disableTenant(acme.id()))
+                .isInstanceOf(TenantProvisioningException.class);
+
+        assertThat(disabledAt(acme.id())).isNull();
+    }
+
+    @Test
+    void aMemberFailureRollsTheDisabledFlagBack() {
+        CreatedTenantResponse acme = tenantService.createTenant(new CreateTenantRequest("Acme", "dana@acme.test"));
+        when(keycloakClient.memberIds(organizationId(acme.id()))).thenReturn(List.of("member-1", "member-2"));
+        doThrow(new KeycloakUnavailableException("disable user", "member-2", new RuntimeException("down")))
+                .when(keycloakClient).disableUser("member-2");
 
         assertThatThrownBy(() -> tenantService.disableTenant(acme.id()))
                 .isInstanceOf(TenantProvisioningException.class);

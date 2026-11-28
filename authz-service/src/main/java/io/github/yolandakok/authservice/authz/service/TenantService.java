@@ -72,7 +72,9 @@ public class TenantService {
 
     /**
      * Disables a tenant: marks it disabled and disables its Keycloak organization and its users, so that nobody in it
-     * can obtain a token. Repeating the call repairs a half-done state. If Keycloak fails, the database change is
+     * can obtain a token. The users are the organization's members as Keycloak lists them, so members that were added
+     * outside this service are covered. Repeating the call repairs a half-done state (a failure midway leaves some
+     * Keycloak objects disabled while the database change is rolled back). If Keycloak fails, the database change is
      * rolled back.
      */
     @Transactional
@@ -82,12 +84,13 @@ public class TenantService {
         tenantRepository.saveAndFlush(tenant);
         try {
             keycloakClient.disableOrganization(tenant.getKeycloakOrganizationId());
-            for (AppUser user : appUserRepository.findByTenantId(tenantId)) {
-                keycloakClient.disableUser(user.getId().toString());
+            for (String memberId : keycloakClient.memberIds(tenant.getKeycloakOrganizationId())) {
+                keycloakClient.disableUser(memberId);
             }
         } catch (KeycloakUnavailableException failure) {
             throw new TenantProvisioningException("disable", tenantId.toString(), failure);
         }
+        LOG.info("Disabled tenant {}", tenantId);
     }
 
     private void compensate(UUID tenantId, String userId, String organizationId) {

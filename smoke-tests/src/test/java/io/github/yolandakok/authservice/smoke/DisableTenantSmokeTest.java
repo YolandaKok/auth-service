@@ -38,7 +38,7 @@ class DisableTenantSmokeTest {
                 .when().post(TENANTS + "/" + acmeId + "/disable")
                 .then().statusCode(204);
 
-        assertThat(passwordLoginStatus(acmeEmail, password)).isNotEqualTo(200);
+        assertThat(passwordLoginError(acmeEmail, password)).isEqualTo("invalid_grant");
         assertThat(passwordLoginStatus(globexEmail, password)).isEqualTo(200);
         given().baseUri(SmokeEnvironment.authzServiceUrl())
                 .auth().oauth2(platformAdmin)
@@ -112,6 +112,19 @@ class DisableTenantSmokeTest {
                 .body("{\"type\":\"password\",\"value\":\"" + password + "\",\"temporary\":false}")
                 .when().put("/admin/realms/authservice/users/" + userId + "/reset-password")
                 .then().statusCode(204);
+    }
+
+    private static String passwordLoginError(String email, String password) {
+        return given().baseUri(SmokeEnvironment.keycloakUrl())
+                .contentType(ContentType.URLENC)
+                .formParams(Map.of(
+                        "grant_type", "password",
+                        "client_id", "auth-service-api",
+                        "username", email,
+                        "password", password,
+                        "scope", "openid organization"))
+                .when().post(REALM_PATH)
+                .then().extract().path("error");
     }
 
     private static int passwordLoginStatus(String email, String password) {

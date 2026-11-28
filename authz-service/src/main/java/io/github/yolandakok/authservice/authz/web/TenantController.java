@@ -5,6 +5,7 @@ import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
 import io.github.yolandakok.authservice.authz.service.TenantService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -72,7 +73,8 @@ public class TenantController {
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "502", description = "The identity provider could not complete the request",
             content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class)))
-    public ResponseEntity<Void> disableTenant(@PathVariable UUID tenantId) {
+    public ResponseEntity<Void> disableTenant(
+            @Parameter(description = "Id of the tenant to disable") @PathVariable UUID tenantId) {
         tenantService.disableTenant(tenantId);
         return ResponseEntity.noContent().build();
     }

@@ -143,13 +143,17 @@ class CreateTenantEndToEndTest {
         Map<String, Object> globex = createTenant(token, "Globex " + UUID.randomUUID(), globexEmail);
         KeycloakTestSupport.makeLoginReady(userId(acmeEmail), password);
         KeycloakTestSupport.makeLoginReady(userId(globexEmail), password);
+        String acmeSecondEmail = uniqueEmail();
+        addMember(acme, acmeSecondEmail, password);
         assertThat(KeycloakTestSupport.passwordLoginStatus(acmeEmail, password)).isEqualTo(200);
+        assertThat(KeycloakTestSupport.passwordLoginStatus(acmeSecondEmail, password)).isEqualTo(200);
 
         mockMvc.perform(post(ENDPOINT + "/" + acme.get("id") + "/disable")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent());
 
-        assertThat(KeycloakTestSupport.passwordLoginStatus(acmeEmail, password)).isNotEqualTo(200);
+        assertThat(KeycloakTestSupport.passwordLoginError(acmeEmail, password)).isEqualTo("invalid_grant");
+        assertThat(KeycloakTestSupport.passwordLoginError(acmeSecondEmail, password)).isEqualTo("invalid_grant");
         assertThat(KeycloakTestSupport.passwordLoginStatus(globexEmail, password)).isEqualTo(200);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT disabled_at IS NOT NULL FROM tenant WHERE id = ?", Boolean.class,
@@ -171,6 +175,25 @@ class CreateTenantEndToEndTest {
                 .andExpect(status().isForbidden());
 
         assertThat(organizationEnabled(acme)).isTrue();
+    }
+
+    /** Adds a member straight in Keycloak, outside this service, to prove the disable covers every member. */
+    private void addMember(Map<String, Object> tenant, String email, String password) {
+        String organizationId = jdbcTemplate.queryForObject(
+                "SELECT keycloak_organization_id FROM tenant WHERE id = ?", String.class,
+                UUID.fromString((String) tenant.get("id")));
+        String token = KeycloakTestSupport.serviceAccountToken();
+        RestClient keycloak = RestClient.create(KeycloakTestSupport.baseUrl());
+        String userPath = "/admin/realms/" + KeycloakTestSupport.REALM + "/users";
+        String location = keycloak.post().uri(userPath).headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("username", email, "email", email, "enabled", true))
+                .retrieve().toBodilessEntity().getHeaders().getLocation().getPath();
+        String userId = location.substring(location.lastIndexOf('/') + 1);
+        keycloak.post().uri("/admin/realms/" + KeycloakTestSupport.REALM + "/organizations/" + organizationId + "/members")
+                .headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_JSON).body(userId).retrieve().toBodilessEntity();
+        KeycloakTestSupport.makeLoginReady(userId, password);
     }
 
     private String userId(String email) {
