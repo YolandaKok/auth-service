@@ -29,7 +29,8 @@ jobs:
       - name: Build
         working-directory: admin-ui
         run: |
-          npm install
+          # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
+          npm ci --ignore-scripts
           npm run build
 
   stack:
