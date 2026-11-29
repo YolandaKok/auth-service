@@ -4,6 +4,7 @@ REST Assured smoke tests that run against the Docker Compose stack, with tokens 
 
 - `HealthSmokeTest`: `/actuator/health` on authz-service.
 - `CreateTenantSmokeTest`: `POST /api/platform/tenants` (201 for the Platform Admin, 401 without a token, 403 without the role) and that `/v3/api-docs` lists the endpoint.
+- `DisableTenantSmokeTest`: `POST /api/platform/tenants/{tenantId}/disable` (204, repeat is 204, 404, 401, 403; a member of the disabled tenant can no longer log in while another tenant's admin still can).
 
 Every new endpoint adds its smoke test here (see AGENTS.md). Story 6.3 adds the end-to-end flows and Story 1.7 the Playwright sign-in test.
 
@@ -14,3 +15,5 @@ set -a; . deploy/.env; set +a   # PLATFORM_ADMIN_PASSWORD and AUTHZ_SERVICE_CLIE
 SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 \
   ./mvnw -B -Psmoke -pl smoke-tests verify
 ```
+
+In CI the smoke step also feeds SonarQube Cloud when the repository secret `SONAR_TOKEN` is set (see AGENTS.md for the one-time setup); without it the plain smoke run is used.

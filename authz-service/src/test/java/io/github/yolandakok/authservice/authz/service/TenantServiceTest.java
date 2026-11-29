@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,6 +19,7 @@ import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableExcep
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantNameAlreadyExistsException;
+import io.github.yolandakok.authservice.authz.exception.TenantNotFoundException;
 import io.github.yolandakok.authservice.authz.exception.TenantProvisioningException;
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakClient;
 import io.github.yolandakok.authservice.authz.mapper.TenantMapperImpl;
@@ -24,6 +27,9 @@ import io.github.yolandakok.authservice.authz.model.AppUser;
 import io.github.yolandakok.authservice.authz.model.Tenant;
 import io.github.yolandakok.authservice.authz.repository.AppUserRepository;
 import io.github.yolandakok.authservice.authz.repository.TenantRepository;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +45,7 @@ class TenantServiceTest {
     private static final String ORGANIZATION_ID = "org-1";
     private static final String PASSWORD = "Temporary-Password-1234";
     private static final UUID SUBJECT = UUID.randomUUID();
+    private static final UUID TENANT_ID = UUID.randomUUID();
 
     @Mock
     private TenantRepository tenantRepository;
@@ -102,7 +109,7 @@ class TenantServiceTest {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
         when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
-                .thenThrow(new KeycloakUserAlreadyExistsException());
+                .thenThrow(new KeycloakUserAlreadyExistsException("dana@acme.test"));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantAdminAlreadyExistsException.class);
@@ -116,11 +123,11 @@ class TenantServiceTest {
     void reportsAnUnavailableKeycloakWithoutCreatingRows() {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString()))
-                .thenThrow(new KeycloakUnavailableException("create organization", new RuntimeException("secret detail")));
+                .thenThrow(new KeycloakUnavailableException("create organization", "target-1", new RuntimeException("secret detail")));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantProvisioningException.class)
-                .hasMessage("Tenant provisioning failed");
+                .hasMessageContaining("creation").hasMessageContaining("Acme");
 
         verify(keycloakClient, never()).deleteOrganization(anyString());
         verify(tenantRepository, never()).saveAndFlush(any());
@@ -131,7 +138,7 @@ class TenantServiceTest {
         givenFreeNameAndPassword();
         when(keycloakClient.createOrganization(anyString(), anyString())).thenReturn(ORGANIZATION_ID);
         when(keycloakClient.createMemberWithTemporaryPassword(anyString(), anyString(), anyString()))
-                .thenThrow(new KeycloakUnavailableException("create user", new RuntimeException()));
+                .thenThrow(new KeycloakUnavailableException("create user", "target-1", new RuntimeException()));
 
         assertThatThrownBy(() -> service.createTenant(new CreateTenantRequest("Acme", "dana@acme.test")))
                 .isInstanceOf(TenantProvisioningException.class);
@@ -172,6 +179,75 @@ class TenantServiceTest {
 
         verify(keycloakClient).deleteUser(SUBJECT.toString());
         verify(keycloakClient).deleteOrganization(ORGANIZATION_ID);
+    }
+
+    @Test
+    void disablesTheTenantItsOrganizationAndItsUsers() {
+        Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
+        UUID second = UUID.randomUUID();
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of(SUBJECT.toString(), second.toString()));
+
+        service.disableTenant(TENANT_ID);
+
+        assertThat(tenant.isDisabled()).isTrue();
+        verify(tenantRepository).saveAndFlush(tenant);
+        verify(keycloakClient).disableOrganization(ORGANIZATION_ID);
+        verify(keycloakClient).disableUser(SUBJECT.toString());
+        verify(keycloakClient).disableUser(second.toString());
+    }
+
+    @Test
+    void disablingAgainKeepsTheFirstTimestampAndCallsKeycloakAgain() {
+        Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of());
+
+        service.disableTenant(TENANT_ID);
+        Instant first = tenant.getDisabledAt();
+        service.disableTenant(TENANT_ID);
+
+        assertThat(tenant.getDisabledAt()).isEqualTo(first);
+        verify(keycloakClient, times(2)).disableOrganization(ORGANIZATION_ID);
+    }
+
+    @Test
+    void disablingAnUnknownTenantFailsAndTouchesNothing() {
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantNotFoundException.class)
+                .hasMessageContaining(TENANT_ID.toString());
+
+        verifyNoInteractions(keycloakClient);
+    }
+
+    @Test
+    void aKeycloakFailureWhileDisablingIsReportedAsAProvisioningFailure() {
+        Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
+        doThrow(new KeycloakUnavailableException("disable organization", "target-1", new RuntimeException("x")))
+                .when(keycloakClient).disableOrganization(ORGANIZATION_ID);
+
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantProvisioningException.class)
+                .hasMessageContaining("disable")
+                .hasMessageContaining(TENANT_ID.toString());
+    }
+
+    @Test
+    void aFailureWhileDisablingASecondMemberIsReportedAsAProvisioningFailure() {
+        Tenant tenant = new Tenant(TENANT_ID, "Acme", ORGANIZATION_ID);
+        when(tenantRepository.findById(TENANT_ID)).thenReturn(Optional.of(tenant));
+        when(keycloakClient.memberIds(ORGANIZATION_ID)).thenReturn(List.of("user-1", "user-2"));
+        doNothing().doThrow(new KeycloakUnavailableException("disable user", "user-2", new RuntimeException("x")))
+                .when(keycloakClient).disableUser(anyString());
+
+        assertThatThrownBy(() -> service.disableTenant(TENANT_ID))
+                .isInstanceOf(TenantProvisioningException.class)
+                .hasMessageContaining(TENANT_ID.toString());
+
+        verify(keycloakClient).disableUser("user-1");
     }
 
     private void givenFreeNameAndPassword() {

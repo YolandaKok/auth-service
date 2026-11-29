@@ -7,7 +7,6 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.notNullValue;
 
 import io.restassured.http.ContentType;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +22,7 @@ class CreateTenantSmokeTest {
         String suffix = UUID.randomUUID().toString();
 
         given().baseUri(SmokeEnvironment.authzServiceUrl())
-                .auth().oauth2(platformAdminToken())
+                .auth().oauth2(SmokeTokens.platformAdminToken())
                 .contentType(ContentType.JSON)
                 .body(tenantJson("smoke-" + suffix, "smoke-" + suffix + "@example.test"))
                 .when().post(ENDPOINT)
@@ -48,7 +47,7 @@ class CreateTenantSmokeTest {
     @Test
     void aTokenWithoutThePlatformAdminRoleIsForbidden() {
         given().baseUri(SmokeEnvironment.authzServiceUrl())
-                .auth().oauth2(serviceAccountToken())
+                .auth().oauth2(SmokeTokens.serviceAccountToken())
                 .contentType(ContentType.JSON)
                 .body(tenantJson("smoke-nope", "nope@example.test"))
                 .when().post(ENDPOINT)
@@ -68,29 +67,5 @@ class CreateTenantSmokeTest {
     // A literal body keeps the smoke tests free of a JSON library.
     private static String tenantJson(String name, String adminEmail) {
         return "{\"name\":\"" + name + "\",\"adminEmail\":\"" + adminEmail + "\"}";
-    }
-
-    private static String platformAdminToken() {
-        return token(Map.of(
-                "grant_type", "password",
-                "client_id", "auth-service-api",
-                "username", "platform-admin",
-                "password", SmokeEnvironment.require("PLATFORM_ADMIN_PASSWORD")));
-    }
-
-    private static String serviceAccountToken() {
-        return token(Map.of(
-                "grant_type", "client_credentials",
-                "client_id", "authz-service",
-                "client_secret", SmokeEnvironment.require("AUTHZ_SERVICE_CLIENT_SECRET")));
-    }
-
-    private static String token(Map<String, String> form) {
-        return given().baseUri(SmokeEnvironment.keycloakUrl())
-                .contentType(ContentType.URLENC)
-                .formParams(form)
-                .when().post("/realms/authservice/protocol/openid-connect/token")
-                .then().statusCode(200)
-                .extract().path("access_token");
     }
 }
