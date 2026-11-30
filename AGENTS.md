@@ -35,6 +35,7 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 ## Conventions that differ from defaults
 
 - The tenant comes only from the verified JWT organization claim; no endpoint accepts a tenant or user ID that selects the acting tenant. Unresolvable tenant means deny.
+- Tenant resolution: `TenantContextFilter` (in `config`, after bearer authentication) resolves every `/api/**` request except `/api/platform/**` through `TenantContextResolver` into the request-scoped `TenantContext` (in `service`) and denies with a 403 problem detail when the token does not resolve to an active tenant and a known user. Tenant-scoped repository queries read the tenant with `:#{@tenantContext.requireTenantId()}` in `@Query` (see `AppUserRepository.findCurrentTenantUser`); a request without a resolved tenant fails. Tenant Admin-only endpoints use `@PreAuthorize("hasRole('tenant-admin')")`, and the authority comes from the `tenant_admin` flag in the database, never from the token.
 - Only repositories apply `tenant_id` filters, taking the tenant from `TenantContext`. Never filter by tenant in services or controllers.
 - Only authz-service talks to Keycloak administration, through the `KeycloakClient` interface. Never call the Admin API from elsewhere.
 - Effective permissions come from the one function in `HierarchyService`. Never recompute them elsewhere, and the UI never computes permissions.

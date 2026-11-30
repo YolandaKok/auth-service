@@ -1,13 +1,16 @@
 package io.github.yolandakok.authservice.authz.config;
 
 import io.github.yolandakok.authservice.authz.keycloak.KeycloakRealmRoleConverter;
+import io.github.yolandakok.authservice.authz.service.TenantContextResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -15,6 +18,7 @@ import org.springframework.security.web.SecurityFilterChain;
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 class SecurityConfig {
 
     static final String PLATFORM_ADMIN_ROLE = "platform-admin";
@@ -22,7 +26,8 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
             ProblemDetailAuthenticationEntryPoint authenticationEntryPoint,
-            ProblemDetailAccessDeniedHandler accessDeniedHandler) {
+            ProblemDetailAccessDeniedHandler accessDeniedHandler,
+            TenantContextResolver tenantContextResolver) {
         http
                 // CSRF protection defends cookie-authenticated browsers. This API has no cookie, session, form login
                 // or basic authentication: it accepts only a bearer token in the Authorization header, which a
@@ -36,6 +41,8 @@ class SecurityConfig {
                         .permitAll()
                         .requestMatchers("/api/platform/**").hasRole(PLATFORM_ADMIN_ROLE)
                         .anyRequest().authenticated())
+                .addFilterAfter(new TenantContextFilter(tenantContextResolver, accessDeniedHandler),
+                        BearerTokenAuthenticationFilter.class)
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))

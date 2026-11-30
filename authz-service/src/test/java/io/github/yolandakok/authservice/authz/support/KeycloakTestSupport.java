@@ -105,6 +105,27 @@ public final class KeycloakTestSupport {
                 .exchange((request, response) -> response.getStatusCode().value());
     }
 
+    /** An access token of a tenant user, requested with the organization scope so that it carries the claim. */
+    public static String userToken(String email, String password) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", "auth-service-api");
+        form.add("username", email);
+        form.add("password", password);
+        form.add("scope", "openid organization");
+        return requestToken(form);
+    }
+
+    /** An access token of a tenant user requested without the organization scope, so it has no organization claim. */
+    public static String userTokenWithoutOrganizationScope(String email, String password) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "password");
+        form.add("client_id", "auth-service-api");
+        form.add("username", email);
+        form.add("password", password);
+        return requestToken(form);
+    }
+
     /** The OAuth error of a failed password login (for example {@code invalid_grant}), or null when it succeeded. */
     public static String passwordLoginError(String email, String password) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();

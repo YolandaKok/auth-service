@@ -55,13 +55,16 @@ class TenantServiceTest {
     private KeycloakClient keycloakClient;
     @Mock
     private TemporaryPasswordGenerator passwordGenerator;
+    @Mock
+    private TenantContext tenantContext;
 
     private TenantService service;
 
     @BeforeEach
     void setUp() {
         service = new TenantService(
-                tenantRepository, appUserRepository, keycloakClient, passwordGenerator, new TenantMapperImpl());
+                tenantRepository, appUserRepository, keycloakClient, passwordGenerator, new TenantMapperImpl(),
+                tenantContext);
     }
 
     @Test
