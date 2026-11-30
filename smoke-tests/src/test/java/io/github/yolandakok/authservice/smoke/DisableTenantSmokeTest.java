@@ -27,10 +27,10 @@ class DisableTenantSmokeTest {
         String password = "Pw-" + UUID.randomUUID();
         String acmeEmail = "smoke-" + UUID.randomUUID() + "@example.test";
         String globexEmail = "smoke-" + UUID.randomUUID() + "@example.test";
-        String acmeId = createTenant(platformAdmin, acmeEmail);
-        createTenant(platformAdmin, globexEmail);
-        makeLoginReady(acmeEmail, password);
-        makeLoginReady(globexEmail, password);
+        String acmeId = SmokeTenants.createTenant(platformAdmin, acmeEmail);
+        SmokeTenants.createTenant(platformAdmin, globexEmail);
+        SmokeTenants.makeLoginReady(acmeEmail, password);
+        SmokeTenants.makeLoginReady(globexEmail, password);
         assertThat(passwordLoginStatus(acmeEmail, password)).isEqualTo(200);
 
         given().baseUri(SmokeEnvironment.authzServiceUrl())
@@ -79,39 +79,6 @@ class DisableTenantSmokeTest {
                 .when().get("/v3/api-docs")
                 .then().statusCode(200)
                 .body("paths", hasKey(TENANTS + "/{tenantId}/disable"));
-    }
-
-    private static String createTenant(String platformAdminToken, String adminEmail) {
-        return given().baseUri(SmokeEnvironment.authzServiceUrl())
-                .auth().oauth2(platformAdminToken)
-                .contentType(ContentType.JSON)
-                .body("{\"name\":\"smoke-" + UUID.randomUUID() + "\",\"adminEmail\":\"" + adminEmail + "\"}")
-                .when().post(TENANTS)
-                .then().statusCode(201)
-                .extract().path("id");
-    }
-
-    /** Gives the tenant admin a permanent password and a complete profile so that a password login can succeed. */
-    private static void makeLoginReady(String email, String password) {
-        String token = SmokeTokens.serviceAccountToken();
-        String userId = given().baseUri(SmokeEnvironment.keycloakUrl())
-                .auth().oauth2(token)
-                .queryParam("email", email).queryParam("exact", true)
-                .when().get("/admin/realms/authservice/users")
-                .then().statusCode(200)
-                .extract().path("[0].id");
-        given().baseUri(SmokeEnvironment.keycloakUrl())
-                .auth().oauth2(token)
-                .contentType(ContentType.JSON)
-                .body("{\"firstName\":\"Smoke\",\"lastName\":\"User\",\"emailVerified\":true,\"requiredActions\":[]}")
-                .when().put("/admin/realms/authservice/users/" + userId)
-                .then().statusCode(204);
-        given().baseUri(SmokeEnvironment.keycloakUrl())
-                .auth().oauth2(token)
-                .contentType(ContentType.JSON)
-                .body("{\"type\":\"password\",\"value\":\"" + password + "\",\"temporary\":false}")
-                .when().put("/admin/realms/authservice/users/" + userId + "/reset-password")
-                .then().statusCode(204);
     }
 
     private static String passwordLoginError(String email, String password) {

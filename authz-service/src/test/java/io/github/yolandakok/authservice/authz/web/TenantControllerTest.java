@@ -170,7 +170,7 @@ class TenantControllerTest {
 
     @Test
     void answersAnUnknownPathWithAProblemDetail() throws Exception {
-        mockMvc.perform(get("/api/unknown").with(platformAdmin()))
+        mockMvc.perform(get("/unknown").with(platformAdmin()))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     }

@@ -4,6 +4,7 @@ REST Assured smoke tests that run against the Docker Compose stack, with tokens 
 
 - `HealthSmokeTest`: `/actuator/health` on authz-service.
 - `CreateTenantSmokeTest`: `POST /api/platform/tenants` (201 for the Platform Admin, 401 without a token, 403 without the role) and that `/v3/api-docs` lists the endpoint.
+- `MeSmokeTest`: `GET /api/me` with real tenant user tokens (200 with the own tenant and ignored selectors, 403 for a Platform Admin token and for a disabled tenant with an unexpired token, 401 without a token) and that `/v3/api-docs` lists it.
 - `DisableTenantSmokeTest`: `POST /api/platform/tenants/{tenantId}/disable` (204, repeat is 204, 404, 401, 403; a member of the disabled tenant can no longer log in while another tenant's admin still can).
 
 Every new endpoint adds its smoke test here (see AGENTS.md). Story 6.3 adds the end-to-end flows and Story 1.7 the Playwright sign-in test.

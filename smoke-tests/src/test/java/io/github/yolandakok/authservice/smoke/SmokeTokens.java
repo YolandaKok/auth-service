@@ -36,4 +36,14 @@ final class SmokeTokens {
                 .then().statusCode(200)
                 .extract().path("access_token");
     }
+
+    /** An access token of a tenant user, requested with the organization scope so that it carries the claim. */
+    static String userToken(String email, String password) {
+        return token(Map.of(
+                "grant_type", "password",
+                "client_id", "auth-service-api",
+                "username", email,
+                "password", password,
+                "scope", "openid organization"));
+    }
 }

@@ -77,6 +77,14 @@ curl -s -X POST 127.0.0.1:18081/api/platform/tenants -H "Authorization: Bearer $
 curl -s -X POST 127.0.0.1:18081/api/platform/tenants/<tenant-id>/disable -H "Authorization: Bearer $TOKEN"
 ```
 
+A tenant user (for example the first Tenant Admin, after changing the temporary password) gets a token the same way with `-d scope="openid organization"` and the user's own `username` and `password`. The `organization` scope is required: it puts the tenant in the token. Then ask who you are:
+
+```bash
+curl -s 127.0.0.1:18081/api/me -H "Authorization: Bearer $USER_TOKEN"   # tenant, subject and tenantAdmin
+```
+
+The tenant always comes from the token. Every `/api/**` path except `/api/platform/**` is tenant-scoped: a token with no organization, an unknown or disabled tenant, or a user that is not in that tenant gets a 403 problem detail, and any tenant or user id sent with the request is ignored.
+
 Errors are RFC 9457 problem details.
 
 ## Smoke tests
