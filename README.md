@@ -130,8 +130,10 @@ With the stack running:
 ```bash
 set -a; . deploy/.env; set +a
 SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 \
-  ./mvnw -B -Psmoke -pl smoke-tests verify
+  SMOKE_UI_URL=http://localhost:18082 ./mvnw -B -Psmoke -pl smoke-tests verify
 ```
+
+The suite includes a browser test (Playwright for Java) that signs in to the admin UI through Keycloak, so it needs Chromium. The first run downloads the browsers; or install only Chromium once with `npx playwright@1.65.1 install --with-deps chromium`, as CI does. `SMOKE_UI_URL` must use `localhost`, not `127.0.0.1`.
 
 `PLATFORM_ADMIN_PASSWORD` and `AUTHZ_SERVICE_CLIENT_SECRET` come from `deploy/.env`; none of the smoke variables has a default. The `smoke` profile keeps these tests out of a plain `./mvnw verify`. See `smoke-tests/README.md`.
 
