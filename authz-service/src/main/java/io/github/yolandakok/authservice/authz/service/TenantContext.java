@@ -1,6 +1,7 @@
 package io.github.yolandakok.authservice.authz.service;
 
 import io.github.yolandakok.authservice.authz.exception.TenantContextMissingException;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
@@ -29,6 +30,11 @@ public class TenantContext {
             throw new TenantContextMissingException();
         }
         return tenantId;
+    }
+
+    /** The tenant of this request, or empty when none was resolved (for logging; never use it to scope data). */
+    public Optional<UUID> findTenantId() {
+        return Optional.ofNullable(tenantId);
     }
 
     public String getSubject() {
