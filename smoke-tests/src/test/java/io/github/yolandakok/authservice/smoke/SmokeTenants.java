@@ -15,14 +15,23 @@ final class SmokeTenants {
     private SmokeTenants() {
     }
 
+    /** A tenant with its first admin; the temporary password is shown only in this response. */
+    record CreatedTenant(String id, String temporaryPassword) {
+    }
+
     static String createTenant(String platformAdminToken, String adminEmail) {
-        return given().baseUri(SmokeEnvironment.authzServiceUrl())
+        return createTenantWithPassword(platformAdminToken, adminEmail).id();
+    }
+
+    static CreatedTenant createTenantWithPassword(String platformAdminToken, String adminEmail) {
+        var response = given().baseUri(SmokeEnvironment.authzServiceUrl())
                 .auth().oauth2(platformAdminToken)
                 .contentType(ContentType.JSON)
                 .body("{\"name\":\"smoke-" + UUID.randomUUID() + "\",\"adminEmail\":\"" + adminEmail + "\"}")
                 .when().post(TENANTS)
                 .then().statusCode(201)
-                .extract().path("id");
+                .extract().response();
+        return new CreatedTenant(response.path("id"), response.path("temporaryPassword"));
     }
 
     /** Gives the tenant admin a permanent password and a complete profile so that a password login can succeed. */
