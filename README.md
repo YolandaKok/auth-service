@@ -1,19 +1,20 @@
 # auth-service
 
-A reference implementation of multi-tenant, role-based authorization. Keycloak 26.8.2 (Organizations) handles identity, one organization per tenant. `authz-service` (Spring Boot 4.2.0, Java 25, PostgreSQL 18) owns tenants, roles and permissions and answers what a user may do. A React admin UI is planned (`admin-ui/` is a placeholder for now).
+A reference implementation of multi-tenant, role-based authorization. Keycloak 26.8.2 (Organizations) handles identity, one organization per tenant. `authz-service` (Spring Boot 4.2.0, Java 25, PostgreSQL 18) owns tenants, roles and permissions and answers what a user may do. The React admin UI (`admin-ui/`) is where a Tenant Admin signs in; for now it is a themed shell with placeholder pages.
 
 | Module | What it is |
 |--------|------------|
 | `authz-service/` | The authorization service: REST API, Flyway migrations, Keycloak administration through `KeycloakClient` |
 | `demo-app/` | A sample application that will enforce the permissions (skeleton for now) |
-| `admin-ui/` | Placeholder for the React admin UI |
+| `admin-ui/` | The React admin UI (Vite, TypeScript, MUI, Redux Toolkit): sign-in through Keycloak and the Tenant Admin shell |
 | `smoke-tests/` | REST Assured smoke tests that run against the running stack |
-| `deploy/` | Docker Compose stack (PostgreSQL, Keycloak, authz-service, SonarQube), the Keycloak realm file and helper scripts |
+| `deploy/` | Docker Compose stack (PostgreSQL, Keycloak, authz-service, admin-ui, SonarQube), the Keycloak realm file and helper scripts |
 
 ## Prerequisites
 
 - **Docker** (Docker Desktop or an engine with Compose v2). The stack and the integration tests (Testcontainers) need it.
 - **Java 25** to build on the host. Maven comes from the wrapper (`./mvnw`, 3.9.9), so you do not install it.
+- **Node.js 24 or newer** only to work on the admin UI outside Docker (the Compose stack builds it in a container).
 - **No Java 25 on the machine?** Build inside Docker instead, as shown below.
 
 ## Build and test
@@ -35,6 +36,15 @@ docker run --rm -v "$PWD":/w -v authsvc-m2:/root/.m2 \
 
 `TESTCONTAINERS_HOST_OVERRIDE` lets Testcontainers reach its helper container on Docker Desktop. The `authsvc-m2` volume caches Maven dependencies.
 
+The admin UI has its own build and tests (see `admin-ui/README.md`):
+
+```bash
+cd admin-ui
+npm ci --ignore-scripts   # installs exactly the locked versions, never runs dependency scripts
+npm test                  # Vitest
+npm run build             # type-check and production build
+```
+
 ## Run the stack
 
 ```bash
@@ -48,6 +58,7 @@ Compose refuses to start if `deploy/.env` is missing or a variable is empty. On 
 
 | Service | Address (loopback only) |
 |---------|-------------------------|
+| admin UI | http://localhost:18082 (nginx; proxies `/api` to authz-service) |
 | authz-service | http://127.0.0.1:18081 |
 | Keycloak | http://127.0.0.1:18180 (tokens carry the issuer `http://localhost:18180/realms/authservice`) |
 | PostgreSQL | 127.0.0.1:15432 |
@@ -55,7 +66,7 @@ Compose refuses to start if `deploy/.env` is missing or a variable is empty. On 
 
 ### Configuration
 
-All configuration comes from environment variables, and no secret is committed. `deploy/.env.example` lists every variable: database users and passwords, the Keycloak bootstrap admin, `AUTHZ_SERVICE_CLIENT_SECRET` (the Admin API client of authz-service), `PLATFORM_ADMIN_PASSWORD` (the built-in Platform Admin user) and the SonarQube admin password. authz-service reads the `KEYCLOAK_*` settings and the resource-server issuer and key set URLs from its environment (see `authz-service/src/main/resources/application.properties`).
+All configuration comes from environment variables, and no secret is committed. `deploy/.env.example` lists every variable: database users and passwords, the Keycloak bootstrap admin, `AUTHZ_SERVICE_CLIENT_SECRET` (the Admin API client of authz-service), `PLATFORM_ADMIN_PASSWORD` (the built-in Platform Admin user) and the SonarQube admin password. The admin UI image takes the public Keycloak URL, realm and client id as build arguments (`VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID`, set in `deploy/docker-compose.yml`). authz-service reads the `KEYCLOAK_*` settings and the resource-server issuer and key set URLs from its environment (see `authz-service/src/main/resources/application.properties`).
 
 Every request is logged at DEBUG with method, path (no query string), status, duration, tenant id and subject (`anonymous` when unresolved), never tokens or bodies. It is on by default; set `LOGGING_LEVEL_IO_GITHUB_YOLANDAKOK_AUTHSERVICE_AUTHZ_CONFIG_REQUESTLOGGINGFILTER=INFO` to silence it.
 
@@ -89,6 +100,25 @@ The tenant always comes from the token. Every `/api/**` path except `/api/platfo
 
 Errors are RFC 9457 problem details.
 
+## Sign in to the admin UI
+
+1. Start the stack (above) and create a tenant as the Platform Admin (the API is the only way to create one):
+
+   ```bash
+   set -a; . deploy/.env; set +a
+   TOKEN=$(curl -s -d grant_type=password -d client_id=auth-service-api -d username=platform-admin \
+     --data-urlencode "password=$PLATFORM_ADMIN_PASSWORD" \
+     127.0.0.1:18180/realms/authservice/protocol/openid-connect/token | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+   curl -s -X POST 127.0.0.1:18081/api/platform/tenants -H "Authorization: Bearer $TOKEN" \
+     -H 'Content-Type: application/json' -d '{"name":"Acme","adminEmail":"dana@acme.test"}'
+   ```
+
+   The response contains the tenant's first Tenant Admin email and a `temporaryPassword`, shown once.
+2. Open **http://localhost:18082** (use `localhost`, not `127.0.0.1`: tokens are issued for `http://localhost:18180` and the Keycloak client accepts only the `localhost` origins; with `127.0.0.1` Keycloak answers "Invalid parameter: redirect_uri"). You are redirected to the Keycloak sign-in page (the stock Keycloak page for now).
+3. Enter the admin email and press Sign In, then enter the temporary password. Keycloak asks you to set a new password and to fill in your first and last name; after that you land in the shell, with your tenant name in the sidebar and "First Last · Tenant Admin" in the top bar.
+
+The Platform Admin cannot use the UI, because it belongs to no tenant: its token gets a 403 on `/api/me` and the shell shows an error with Retry and Sign out.
+
 ## Smoke tests
 
 With the stack running:
@@ -108,7 +138,7 @@ SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 
 
 ## Continuous integration
 
-GitHub Actions (`.github/workflows/`) builds and tests the services, builds the admin UI placeholder, starts the Compose stack and runs the smoke tests on every pull request and on `main`.
+GitHub Actions (`.github/workflows/`) builds and tests the services, builds and tests the admin UI, starts the Compose stack and runs the smoke tests on every pull request and on `main`.
 
 ## Contributing
 

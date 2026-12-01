@@ -81,6 +81,25 @@ services:
       retries: 30
       start_period: 20s
 
+  admin-ui:
+    build:
+      context: ../admin-ui
+      args:
+        # Public Keycloak URL as the browser sees it (the issuer of every token), realm and the UI's public client.
+        VITE_KEYCLOAK_URL: http://localhost:18180
+        VITE_KEYCLOAK_REALM: authservice
+        VITE_KEYCLOAK_CLIENT_ID: auth-service-admin-ui
+    ports:
+      - "127.0.0.1:18082:8080"
+    depends_on:
+      authz-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   sonarqube:
     # Local analysis only (AD-14), on the embedded database to keep the stack light.
     image: sonarqube:26.11.0.134175-community

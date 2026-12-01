@@ -26,12 +26,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
       - name: Build
         working-directory: admin-ui
         run: |
           # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
           npm ci --ignore-scripts
           npm run build
+          npm test
 
   stack:
     name: Compose stack, smoke tests and images
