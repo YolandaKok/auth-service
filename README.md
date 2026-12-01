@@ -57,6 +57,8 @@ Compose refuses to start if `deploy/.env` is missing or a variable is empty. On 
 
 All configuration comes from environment variables, and no secret is committed. `deploy/.env.example` lists every variable: database users and passwords, the Keycloak bootstrap admin, `AUTHZ_SERVICE_CLIENT_SECRET` (the Admin API client of authz-service), `PLATFORM_ADMIN_PASSWORD` (the built-in Platform Admin user) and the SonarQube admin password. authz-service reads the `KEYCLOAK_*` settings and the resource-server issuer and key set URLs from its environment (see `authz-service/src/main/resources/application.properties`).
 
+Every request is logged at DEBUG with method, path (no query string), status, duration, tenant id and subject (`anonymous` when unresolved), never tokens or bodies. It is on by default; set `LOGGING_LEVEL_IO_GITHUB_YOLANDAKOK_AUTHSERVICE_AUTHZ_CONFIG_REQUESTLOGGINGFILTER=INFO` to silence it.
+
 ## Use the API
 
 Swagger UI: http://127.0.0.1:18081/swagger-ui.html. The OpenAPI description is at `/v3/api-docs`. Both are public, and every endpoint is listed with its request, response and problem-detail errors.
