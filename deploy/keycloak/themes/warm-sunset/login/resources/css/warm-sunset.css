@@ -1,0 +1,273 @@
+/*
+ * Warm Sunset login theme for Keycloak (keycloak.v2 / PatternFly 5). Tokens come from DESIGN.md and the sign-in mock.
+ * Only colors, shapes and type are changed; the markup, the flow and the behavior are Keycloak's.
+ */
+:root {
+  --ws-primary: #c2410c;
+  --ws-primary-dark: #9a3412;
+  --ws-secondary: #9d174d;
+  --ws-background: #fff5ec;
+  --ws-background-end: #ffe3cc;
+  --ws-surface: #ffffff;
+  --ws-text: #3b1d12;
+  --ws-text-muted: #6b4636;
+  --ws-border: #f0dccb;
+  --ws-input-border: #c9a992;
+  --ws-error: #b91c1c;
+  --ws-radius: 16px;
+  --ws-radius-input: 12px;
+  --ws-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Re-point the PatternFly tokens the stock pages read. */
+  --pf-v5-global--primary-color--100: var(--ws-primary);
+  --pf-v5-global--primary-color--200: var(--ws-primary-dark);
+  --pf-v5-global--link--Color: var(--ws-primary);
+  --pf-v5-global--link--Color--hover: var(--ws-primary-dark);
+  --pf-v5-global--danger-color--100: var(--ws-error);
+  --pf-v5-global--FontFamily--sans-serif: var(--ws-font);
+  --pf-v5-global--FontFamily--heading--sans-serif: var(--ws-font);
+  --pf-v5-global--BorderRadius--sm: var(--ws-radius-input);
+}
+
+html,
+body,
+.pf-v5-c-login {
+  font-family: var(--ws-font);
+  color: var(--ws-text);
+}
+
+body,
+.pf-v5-c-login {
+  background: linear-gradient(135deg, var(--ws-background) 0%, var(--ws-background-end) 100%);
+}
+
+.pf-v5-c-login__container {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+/* Brand row above the card: the realm display name with a square logo mark. */
+#kc-header-wrapper.pf-v5-c-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ws-primary) !important;
+  text-transform: none;
+  letter-spacing: 0;
+  margin-bottom: 24px;
+}
+
+#kc-header-wrapper::before {
+  content: "A";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--ws-primary), var(--ws-secondary));
+  color: #ffffff;
+  font-size: 18px;
+}
+
+/* The card. */
+.pf-v5-c-login__main {
+  background: var(--ws-surface);
+  border-radius: var(--ws-radius);
+  border-top: 6px solid var(--ws-primary);
+  box-shadow: 0 6px 24px rgba(194, 65, 12, 0.15);
+  padding: 40px;
+  margin: 0;
+}
+
+.pf-v5-c-login__main-header {
+  padding: 0;
+  margin-bottom: 24px;
+  border: 0;
+}
+
+#kc-page-title {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ws-text);
+  margin: 0;
+}
+
+.pf-v5-c-login__main-body {
+  padding: 0;
+}
+
+.pf-v5-c-login__main-footer {
+  padding: 0;
+}
+
+/* Fields: 12px label, rounded input, primary focus ring. */
+.pf-v5-c-form__label,
+.pf-v5-c-form__label-text {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ws-text-muted);
+}
+
+.pf-v5-c-form-control {
+  border: 1px solid var(--ws-input-border);
+  border-radius: var(--ws-radius-input);
+  background: var(--ws-surface);
+  overflow: hidden;
+}
+
+/* PatternFly draws its own border and the blue focus underline with pseudo elements; the theme uses a real border. */
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  display: none;
+}
+
+.pf-v5-c-form-control input {
+  font-size: 15px;
+  color: var(--ws-text);
+  padding: 12px 14px;
+}
+
+.pf-v5-c-form-control:focus-within {
+  border: 2px solid var(--ws-primary);
+}
+
+.pf-v5-c-form-control:focus-within input:focus,
+.pf-v5-c-form-control input:focus-visible {
+  outline: none;
+}
+
+.pf-v5-c-input-group {
+  gap: 8px;
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control {
+  border: 1px solid var(--ws-input-border);
+  border-radius: var(--ws-radius-input);
+  color: var(--ws-text-muted);
+  background: var(--ws-surface);
+}
+
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::before,
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control::after {
+  display: none;
+}
+
+/* Visible primary focus ring on every focusable control (WCAG 2.1 AA). */
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--ws-primary);
+  outline-offset: 2px;
+}
+
+/* Primary action: filled pill, uppercase only on the sign-in button as in the mock. */
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--ws-primary);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--ws-primary-dark);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--ws-primary-dark);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--ws-primary-dark);
+  --pf-v5-c-button--m-primary--Color: #ffffff;
+  border-radius: 9999px;
+  height: 46px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#kc-login {
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.pf-v5-c-button.pf-m-primary::after,
+.pf-v5-c-button.pf-m-tertiary::after {
+  border-radius: 9999px;
+}
+
+/* "or" divider and the identity provider buttons (Sign in with Google appears when a provider exists). */
+.kc-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: var(--ws-text-muted);
+  font-size: 13px;
+}
+
+.kc-login-divider::before,
+.kc-login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ws-border);
+}
+
+#kc-social-providers ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+#kc-social-providers .pf-v5-c-button.pf-m-tertiary {
+  height: 46px;
+  gap: 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--ws-input-border);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font-size: 15px;
+  font-weight: 600;
+  justify-content: center;
+}
+
+#kc-social-providers .pf-v5-c-button.pf-m-tertiary::after {
+  border: 0;
+}
+
+#kc-social-providers .pf-v5-c-button.pf-m-tertiary:hover {
+  border-color: var(--ws-primary);
+  background: var(--ws-background);
+}
+
+#kc-social-providers img {
+  width: 20px;
+  height: 20px;
+}
+
+/* Links and messages. */
+a,
+.pf-v5-c-button.pf-m-link {
+  color: var(--ws-primary);
+  font-weight: 600;
+}
+
+.pf-v5-c-alert {
+  border-radius: var(--ws-radius-input);
+}
+
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  color: var(--ws-error);
+}
+
+/* Sign-in consequence from the mock, shown under the card content. */
+/* Sign-in pages only: the email and password pages, not the update-password or profile pages. */
+body[data-page-id="login-login"] .pf-v5-c-login__main::after,
+body[data-page-id="login-login-username"] .pf-v5-c-login__main::after,
+body[data-page-id="login-login-password"] .pf-v5-c-login__main::after {
+  content: "Changes to your role require signing in again.";
+  display: block;
+  margin-top: 24px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ws-text-muted);
+}
+
+.pf-v5-c-check__label {
+  font-size: 14px;
+  color: var(--ws-text);
+}

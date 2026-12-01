@@ -2,6 +2,8 @@
   "realm": "authservice",
   "enabled": true,
   "organizationsEnabled": true,
+  "displayName": "auth-service Admin",
+  "loginTheme": "warm-sunset",
   "registrationAllowed": false,
   "verifyEmail": false,
   "sslRequired": "none",
