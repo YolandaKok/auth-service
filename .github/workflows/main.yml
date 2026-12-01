@@ -116,6 +116,16 @@ jobs:
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }} \
             -Dsonar.token="$SONAR_TOKEN"
+      - name: Analyse the admin UI with SonarQube Cloud
+        # Its own SonarQube project; runs once the repository variable SONAR_UI_PROJECT_KEY is set. Informational too.
+        if: env.SONAR_TOKEN != '' && vars.SONAR_UI_PROJECT_KEY != ''
+        continue-on-error: true
+        run: |
+          ./mvnw -B -f admin-ui/pom.xml sonar:sonar \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
+            -Dsonar.projectKey=${{ vars.SONAR_UI_PROJECT_KEY }} \
+            -Dsonar.token="$SONAR_TOKEN"
       - name: Show stack logs on failure
         if: failure()
         run: docker compose -f deploy/docker-compose.yml logs --no-color
