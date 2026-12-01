@@ -114,10 +114,14 @@ Errors are RFC 9457 problem details.
    ```
 
    The response contains the tenant's first Tenant Admin email and a `temporaryPassword`, shown once.
-2. Open **http://localhost:18082** (use `localhost`, not `127.0.0.1`: tokens are issued for `http://localhost:18180` and the Keycloak client accepts only the `localhost` origins; with `127.0.0.1` Keycloak answers "Invalid parameter: redirect_uri"). You are redirected to the Keycloak sign-in page (the stock Keycloak page for now).
+2. Open **http://localhost:18082** (use `localhost`, not `127.0.0.1`: tokens are issued for `http://localhost:18180` and the Keycloak client accepts only the `localhost` origins; with `127.0.0.1` Keycloak answers "Invalid parameter: redirect_uri"). You are redirected to the Keycloak sign-in page (the Warm Sunset login theme).
 3. Enter the admin email and press Sign In, then enter the temporary password. Keycloak asks you to set a new password and to fill in your first and last name; after that you land in the shell, with your tenant name in the sidebar and "First Last · Tenant Admin" in the top bar.
 
 The Platform Admin cannot use the UI, because it belongs to no tenant: its token gets a 403 on `/api/me` and the shell shows an error with Retry and Sign out.
+
+### Login theme
+
+The sign-in pages use the Warm Sunset Keycloak theme in `deploy/keycloak/themes/warm-sunset/login/` (the stock `keycloak.v2` pages with the DESIGN.md palette, shapes and type; CSS and message overrides only). Compose mounts it into Keycloak and the realm file sets it as the realm's login theme, so a fresh stack shows it. Keycloak imports the realm only into an empty database, so an existing stack needs `docker compose -f deploy/docker-compose.yml down -v` and a new `up`, or Realm settings, Themes, Login theme, `warm-sunset` in the Keycloak admin console (http://localhost:18180, user `admin`, password `KC_BOOTSTRAP_ADMIN_PASSWORD` from `deploy/.env`). Edits to the theme files show on a browser refresh (development mode, no rebuild). The "Sign in with Google" button is Keycloak's own identity provider button: it appears when the realm has a Google identity provider (configured per tenant in Story 2.3) and is styled by the theme.
 
 ## Smoke tests
 

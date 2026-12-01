@@ -52,6 +52,7 @@ Reference implementation of multi-tenant role-based authorization on Keycloak 26
 - Keycloak allows one user in several organizations, and linking an IdP defaults to `autoMembership=true`. The service must enforce one tenant and set auto-membership off.
 - Keycloak 26.8.2 returns 401 "Expected audience not available in the token" from the Admin API unless the calling client has the `kc-admin-api` client scope as a default scope. Realm import substitutes `${ENV_VAR}` placeholders but does not fail when one is unset, so Compose guards the variables with `${VAR:?}`.
 - Disabling a Keycloak organization does not stop its members from getting tokens (verified on 26.8.2). Disabling a tenant therefore also disables each member user (members listed by `KeycloakClient.memberIds`, not from `app_user`) through `KeycloakClient.disableUser`.
+- Keycloak imports `deploy/keycloak/authservice-realm.json` only into an empty database: a change to the realm file (a client, the login theme) reaches an existing stack only after `docker compose ... down -v`. The Warm Sunset login theme is `deploy/keycloak/themes/warm-sunset/login/` (parent `keycloak.v2`, CSS and message overrides only), mounted by Compose; keep colors, shapes and type in step with DESIGN.md. Page ids that the CSS keys on (`body[data-page-id]`) are `login-login`, `login-login-username` and `login-login-password` for sign-in.
 - Invitation links are single-use; "Action expired" after clicking means it was already consumed.
 
 <!-- /bmad:context -->
