@@ -6,4 +6,5 @@ _bmad/
 _bmad-output/
 deploy/
 admin-ui/
+!admin-ui/pom.xml
 smoke-tests/

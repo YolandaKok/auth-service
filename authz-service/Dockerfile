@@ -5,6 +5,7 @@ COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY authz-service/pom.xml authz-service/
 COPY demo-app/pom.xml demo-app/
+COPY admin-ui/pom.xml admin-ui/
 RUN ./mvnw -B -q -pl authz-service -am dependency:go-offline
 COPY authz-service/src/ authz-service/src/
 RUN ./mvnw -B -pl authz-service -am package -DskipTests \

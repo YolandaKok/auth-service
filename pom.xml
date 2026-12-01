@@ -21,6 +21,8 @@
     <modules>
         <module>authz-service</module>
         <module>demo-app</module>
+        <!-- No Java: built with npm, a module for the IDE and the SonarQube analysis -->
+        <module>admin-ui</module>
     </modules>
 
     <properties>

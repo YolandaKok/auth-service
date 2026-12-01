@@ -92,6 +92,19 @@ jobs:
           . deploy/.env
           set +a
           ./mvnw -B -Psmoke verify
+      - uses: actions/setup-node@v7.1.0
+        if: env.SONAR_TOKEN != ''
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+      - name: Test the admin UI with coverage
+        if: env.SONAR_TOKEN != ''
+        working-directory: admin-ui
+        # Writes coverage/lcov.info, which the SonarQube analysis below reads
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
       - name: Analyse with SonarQube Cloud
         if: env.SONAR_TOKEN != ''
         # Informational: a Sonar problem must not hide or replace the test results above.

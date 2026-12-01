@@ -139,7 +139,7 @@ The suite includes a browser test (Playwright for Java) that signs in to the adm
 
 ## Code quality
 
-- **Local SonarQube:** with the stack up, run `bash deploy/sonarqube-bootstrap.sh` once, then `./mvnw -B -Psmoke verify sonar:sonar` (with the smoke variables above). The report is at http://127.0.0.1:19000/dashboard?id=auth-service. The exact commands, including the Docker build, are in `AGENTS.md`.
+- **Local SonarQube:** with the stack up, run `bash deploy/sonarqube-bootstrap.sh` once, run `npm run test:coverage` in `admin-ui` (its coverage report feeds the analysis of the UI's TypeScript), then `./mvnw -B -Psmoke verify sonar:sonar` (with the smoke variables above). The report is at http://127.0.0.1:19000/dashboard?id=auth-service. The exact commands, including the Docker build, are in `AGENTS.md`.
 - **SonarQube Cloud in CI:** the `stack` job analyses every pull request and `main` when the repository secret `SONAR_TOKEN` and the variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` are set. The quality gate is informational.
 
 ## Continuous integration
