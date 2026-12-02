@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        Standalone on purpose: no parent and not a module of the root pom. The admin UI is its own SonarQube project
+        (auth-service-admin-ui), analysed with `./mvnw -f admin-ui/pom.xml sonar:sonar` (see AGENTS.md), so the Java
+        build never sees it. The UI itself is built and tested with npm (see README.md).
+    -->
+    <groupId>io.github.yolandakok.authservice</groupId>
+    <artifactId>admin-ui</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>admin-ui</name>
+
+    <properties>
+        <!-- Local SonarQube defaults, like the root pom; CI overrides them on the command line -->
+        <sonar.host.url>http://localhost:19000</sonar.host.url>
+        <sonar.projectKey>auth-service-admin-ui</sonar.projectKey>
+        <sonar.projectName>auth-service-admin-ui</sonar.projectName>
+        <!-- Sources and tests of the UI for the SonarQube scanner; the paths are relative to this directory -->
+        <sonar.sources>src</sonar.sources>
+        <sonar.tests>tests</sonar.tests>
+        <sonar.sourceEncoding>UTF-8</sonar.sourceEncoding>
+        <sonar.typescript.tsconfigPaths>tsconfig.json</sonar.typescript.tsconfigPaths>
+        <!-- Written by `npm run test:coverage`; the analysis runs after it -->
+        <sonar.javascript.lcov.reportPaths>coverage/lcov.info</sonar.javascript.lcov.reportPaths>
+        <!-- The entry point only starts the app, like the *Application classes of the Java modules -->
+        <sonar.coverage.exclusions>src/main.tsx</sonar.coverage.exclusions>
+    </properties>
+
+    <build>
+        <plugins>
+            <!-- Declared so that the `sonar` prefix resolves; keep the version equal to sonar-maven-plugin.version in the root pom -->
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>5.9.0.7382</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -17,5 +17,13 @@ export default defineConfig({
     globals: true,
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['./tests/setup.ts'],
+    coverage: {
+      provider: 'v8',
+      // lcov feeds SonarQube; the entry point only starts the app
+      reporter: ['text', 'lcov'],
+      include: ['src/**'],
+      exclude: ['src/main.tsx', 'src/**/*.d.ts'],
+      reportsDirectory: 'coverage',
+    },
   },
 });

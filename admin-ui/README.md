@@ -30,7 +30,8 @@ Tests are in `tests/`, outside `src/`, with the same folder structure as `src/` 
 ```bash
 npm ci --ignore-scripts   # exactly the locked versions; dependency lifecycle scripts never run
 npm test                  # Vitest and Testing Library
+npm run test:coverage     # the same with coverage; writes coverage/lcov.info for SonarQube
 npm run build             # type-check, then production build into dist/
 ```
 
-`package-lock.json` is committed; keep it current with `npm install --package-lock-only --ignore-scripts` whenever dependencies change. CI runs `npm ci --ignore-scripts`, `npm run build` and `npm test`.
+`package-lock.json` is committed; keep it current with `npm install --package-lock-only --ignore-scripts` whenever dependencies change. CI runs `npm ci --ignore-scripts`, `npm run build` and `npm test`. SonarQube analyses `src` and `tests` as its own project, `auth-service-admin-ui`, through `pom.xml` (standalone, no parent and not a module of the root pom; add it as a Maven project in the IDE if you want it there) and reads `coverage/lcov.info`: `npm run test:coverage`, then `./mvnw -B -f admin-ui/pom.xml sonar:sonar` from the repository root (see `AGENTS.md`).

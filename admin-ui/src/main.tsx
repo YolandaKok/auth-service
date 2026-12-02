@@ -9,8 +9,7 @@ import { initAuth } from './features/auth/authClient';
 import { router } from './routes/router';
 import { theme } from './theme/theme';
 
-// Nothing renders before sign-in: an unauthenticated visitor is redirected to Keycloak here.
-initAuth().then(() => {
+function renderApp() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ThemeProvider theme={theme}>
@@ -21,4 +20,14 @@ initAuth().then(() => {
       </ThemeProvider>
     </StrictMode>,
   );
-});
+}
+
+function renderStartupError() {
+  // Keycloak could not be reached: say so instead of leaving a blank page.
+  const root = document.getElementById('root')!;
+  root.setAttribute('role', 'alert');
+  root.textContent = 'Sign-in is not available right now. Reload the page to try again.';
+}
+
+// Nothing renders before sign-in: an unauthenticated visitor is redirected to Keycloak here.
+initAuth().then(renderApp).catch(renderStartupError);

@@ -92,6 +92,19 @@ jobs:
           . deploy/.env
           set +a
           ./mvnw -B -Psmoke verify
+      - uses: actions/setup-node@v7.1.0
+        if: env.SONAR_TOKEN != ''
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+      - name: Test the admin UI with coverage
+        if: env.SONAR_TOKEN != ''
+        working-directory: admin-ui
+        # Writes coverage/lcov.info, which the SonarQube analysis below reads
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
       - name: Analyse with SonarQube Cloud
         if: env.SONAR_TOKEN != ''
         # Informational: a Sonar problem must not hide or replace the test results above.
@@ -101,6 +114,16 @@ jobs:
             -Dsonar.host.url=https://sonarcloud.io \
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }} \
+            -Dsonar.token="$SONAR_TOKEN"
+      - name: Analyse the admin UI with SonarQube Cloud
+        # Its own SonarQube project; runs once the repository variable SONAR_UI_PROJECT_KEY is set. Informational too.
+        if: env.SONAR_TOKEN != '' && vars.SONAR_UI_PROJECT_KEY != ''
+        continue-on-error: true
+        run: |
+          ./mvnw -B -f admin-ui/pom.xml sonar:sonar \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }} \
+            -Dsonar.projectKey=${{ vars.SONAR_UI_PROJECT_KEY }} \
             -Dsonar.token="$SONAR_TOKEN"
       - name: Show stack logs on failure
         if: failure()
