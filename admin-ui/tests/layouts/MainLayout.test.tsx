@@ -125,6 +125,15 @@ describe('MainLayout', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('sends no Authorization header when there is no token', async () => {
+    auth.getAccessToken.mockResolvedValueOnce(undefined as unknown as string);
+    fetchMock.mockResolvedValue(respond(200, me));
+    renderShell();
+    await screen.findByText('teams page');
+
+    expect(fetchMock.mock.calls[0][0].headers.get('Authorization')).toBeNull();
+  });
+
   it('signs out from the top bar', async () => {
     fetchMock.mockResolvedValue(respond(200, me));
     renderShell();

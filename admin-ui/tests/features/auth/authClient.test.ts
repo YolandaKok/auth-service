@@ -80,4 +80,13 @@ describe('authClient', () => {
 
     expect(keycloak.instance.logout).toHaveBeenCalledWith({ redirectUri: window.location.origin });
   });
+
+  it('has no token, no name and nothing to sign out of before sign-in', async () => {
+    vi.resetModules();
+    const fresh = await import('../../../src/features/auth/authClient');
+
+    await expect(fresh.getAccessToken()).resolves.toBeUndefined();
+    expect(fresh.currentUserName()).toBe('');
+    expect(() => fresh.signOut()).not.toThrow();
+  });
 });

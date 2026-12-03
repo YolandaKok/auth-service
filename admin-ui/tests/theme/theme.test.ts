@@ -1,3 +1,4 @@
+import type { Theme } from '@mui/material/styles';
 import { layout, theme } from '../../src/theme/theme';
 
 describe('Warm Sunset theme', () => {
@@ -14,5 +15,14 @@ describe('Warm Sunset theme', () => {
     expect(layout.sidebarWidth).toBe(240);
     expect(theme.spacing(layout.pagePadding)).toBe('32px');
     expect(layout.minWidth).toBe(1280);
+  });
+
+  it('styles the page with a minimum width and a visible primary focus ring', () => {
+    const overrides = theme.components?.MuiCssBaseline?.styleOverrides as (t: Theme) => Record<string, unknown>;
+
+    const styles = overrides(theme);
+
+    expect(styles.body).toMatchObject({ minWidth: 1280 });
+    expect(styles[':focus-visible']).toMatchObject({ outline: `2px solid ${theme.palette.primary.main}` });
   });
 });
