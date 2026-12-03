@@ -17,13 +17,14 @@ class RegisterApplicationRequestValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"billing", "demo-app", "app2", "a", "a-b-c", "2fa"})
+    @ValueSource(strings = {"billing", "demo-app", "app2", "a", "a-b-c", "2fa", "a-1-b-2"})
     void acceptsLowercaseKeys(String key) {
         assertThat(valid(key, "Billing", "billing-client")).isTrue();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Billing", "BILLING", "demo app", "demo_app", "-demo", "demo-", "demo--app", "démo", ""})
+    @ValueSource(strings = {"Billing", "BILLING", "demo app", "demo_app", "-demo", "demo-", "demo--app", "démo", "-", "--",
+            "a\nb", ""})
     void rejectsKeysThatAreNotLowercaseSlugs(String key) {
         assertThat(valid(key, "Billing", "billing-client")).isFalse();
     }
@@ -52,5 +53,12 @@ class RegisterApplicationRequestValidationTest {
         assertThat(valid("billing", "Billing\nFAKE log line", "billing-client")).isFalse();
         assertThat(valid("billing", "Billing", "billing client")).isFalse();
         assertThat(valid("billing", "Billing", "billing\tclient")).isFalse();
+    }
+
+    @Test
+    void aVeryLongKeyIsRejectedWithoutOverflowingTheStack() {
+        String huge = "a-".repeat(200_000) + "a";
+
+        assertThat(validator.validate(new RegisterApplicationRequest(huge, "Billing", "billing-client"))).isNotEmpty();
     }
 }
