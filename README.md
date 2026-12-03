@@ -88,7 +88,13 @@ curl -s -X POST 127.0.0.1:18081/api/platform/tenants -H "Authorization: Bearer $
 
 # Disable a tenant: nobody in it can log in any more
 curl -s -X POST 127.0.0.1:18081/api/platform/tenants/<tenant-id>/disable -H "Authorization: Bearer $TOKEN"
+
+# Register an application that relies on the service: a lowercase key, a name and the Keycloak client id
+curl -s -X POST 127.0.0.1:18081/api/platform/applications -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"key":"billing","name":"Billing","clientId":"billing-client"}'
 ```
+
+Registering an application only records it (a duplicate key or client id is a 409); the Keycloak client itself must exist in the realm, which for now means the realm import.
 
 A tenant user (for example the first Tenant Admin, after changing the temporary password) gets a token the same way with `-d scope="openid organization"` and the user's own `username` and `password`. The `organization` scope is required: it puts the tenant in the token. Then ask who you are:
 
