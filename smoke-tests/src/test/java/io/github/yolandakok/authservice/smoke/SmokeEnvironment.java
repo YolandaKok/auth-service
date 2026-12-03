@@ -21,6 +21,11 @@ final class SmokeEnvironment {
         return require("SMOKE_BASE_URL");
     }
 
+    /** Base URL of the running admin UI; it must use localhost, which the Keycloak client allows as redirect URI. */
+    static String uiUrl() {
+        return require("SMOKE_UI_URL");
+    }
+
     /** Base URL of the running Keycloak. */
     static String keycloakUrl() {
         return require("SMOKE_KEYCLOAK_URL");

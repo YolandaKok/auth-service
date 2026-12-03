@@ -43,6 +43,8 @@ services:
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?set PLATFORM_ADMIN_PASSWORD in deploy/.env}
     volumes:
       - ./keycloak/authservice-realm.json:/opt/keycloak/data/import/authservice-realm.json:ro
+      # Warm Sunset login theme (start-dev reads it without a rebuild); the realm selects it as its login theme.
+      - ./keycloak/themes/warm-sunset:/opt/keycloak/themes/warm-sunset:ro
     ports:
       - "127.0.0.1:18180:8080"
     depends_on:
@@ -80,6 +82,25 @@ services:
       timeout: 5s
       retries: 30
       start_period: 20s
+
+  admin-ui:
+    build:
+      context: ../admin-ui
+      args:
+        # Public Keycloak URL as the browser sees it (the issuer of every token), realm and the UI's public client.
+        VITE_KEYCLOAK_URL: http://localhost:18180
+        VITE_KEYCLOAK_REALM: authservice
+        VITE_KEYCLOAK_CLIENT_ID: auth-service-admin-ui
+    ports:
+      - "127.0.0.1:18082:8080"
+    depends_on:
+      authz-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   sonarqube:
     # Local analysis only (AD-14), on the embedded database to keep the stack light.

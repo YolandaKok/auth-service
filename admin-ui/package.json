@@ -2,8 +2,38 @@
   "name": "admin-ui",
   "private": true,
   "version": "0.1.0",
-  "description": "Placeholder until Story 1.7 scaffolds the React admin UI.",
+  "type": "module",
+  "description": "Admin UI of auth-service: sign-in through Keycloak and the Tenant Admin shell.",
   "scripts": {
-    "build": "node -e \"console.log('admin-ui placeholder: nothing to build yet')\""
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@mui/material": "9.6.0",
+    "@reduxjs/toolkit": "2.15.0",
+    "keycloak-js": "26.2.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-redux": "9.3.1",
+    "react-router-dom": "7.18.7"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   }
 }

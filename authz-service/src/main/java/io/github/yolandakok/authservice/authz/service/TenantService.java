@@ -2,6 +2,7 @@ package io.github.yolandakok.authservice.authz.service;
 
 import io.github.yolandakok.authservice.authz.dto.CreateTenantRequest;
 import io.github.yolandakok.authservice.authz.dto.CreatedTenantResponse;
+import io.github.yolandakok.authservice.authz.dto.MeResponse;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUnavailableException;
 import io.github.yolandakok.authservice.authz.exception.KeycloakUserAlreadyExistsException;
 import io.github.yolandakok.authservice.authz.exception.TenantAdminAlreadyExistsException;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -32,14 +34,17 @@ public class TenantService {
     private final KeycloakClient keycloakClient;
     private final TemporaryPasswordGenerator passwordGenerator;
     private final TenantMapper tenantMapper;
+    private final TenantContext tenantContext;
 
     public TenantService(TenantRepository tenantRepository, AppUserRepository appUserRepository,
-            KeycloakClient keycloakClient, TemporaryPasswordGenerator passwordGenerator, TenantMapper tenantMapper) {
+            KeycloakClient keycloakClient, TemporaryPasswordGenerator passwordGenerator, TenantMapper tenantMapper,
+            TenantContext tenantContext) {
         this.tenantRepository = tenantRepository;
         this.appUserRepository = appUserRepository;
         this.keycloakClient = keycloakClient;
         this.passwordGenerator = passwordGenerator;
         this.tenantMapper = tenantMapper;
+        this.tenantContext = tenantContext;
     }
 
     /**
@@ -68,6 +73,15 @@ public class TenantService {
             compensate(tenantId, userId, organizationId);
             throw translate(failure, tenantId, name, adminEmail);
         }
+    }
+
+    /**
+     * Describes the caller of the current request: tenant, subject and Tenant Admin flag, from the token only.
+     */
+    public MeResponse describeCaller() {
+        UUID tenantId = tenantContext.requireTenantId();
+        Tenant tenant = tenantRepository.findById(tenantId).orElseThrow(() -> new TenantNotFoundException(tenantId));
+        return tenantMapper.toMe(tenant, tenantContext);
     }
 
     /**
