@@ -29,6 +29,16 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetails.of(HttpStatus.CONFLICT, "A user with the initial admin email already exists.");
     }
 
+    @ExceptionHandler(ApplicationKeyAlreadyExistsException.class)
+    ProblemDetail handleApplicationKeyTaken() {
+        return ProblemDetails.of(HttpStatus.CONFLICT, "An application with this key already exists.");
+    }
+
+    @ExceptionHandler(ApplicationClientIdAlreadyExistsException.class)
+    ProblemDetail handleApplicationClientIdTaken() {
+        return ProblemDetails.of(HttpStatus.CONFLICT, "An application with this Keycloak client id already exists.");
+    }
+
     @ExceptionHandler(TenantNotFoundException.class)
     ProblemDetail handleTenantNotFound() {
         return ProblemDetails.of(HttpStatus.NOT_FOUND, "The tenant was not found.");
