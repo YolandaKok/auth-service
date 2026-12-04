@@ -18,6 +18,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the build below then needs almost no download.
+        run: .github/scripts/maven-warm-up.sh
       # Runs the unit and integration tests; authz-service uses Testcontainers (Docker is on the runner).
       - run: ./mvnw -B verify
 
@@ -55,6 +58,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the Maven steps below then need almost no download.
+        run: .github/scripts/maven-warm-up.sh -Psmoke
       - name: Create stack configuration
         run: cp deploy/.env.example deploy/.env
       - name: Start the stack
