@@ -96,6 +96,15 @@ curl -s -X POST 127.0.0.1:18081/api/platform/applications -H "Authorization: Bea
 
 Registering an application only records it (a duplicate key or client id is a 409); the Keycloak client itself must exist in the realm, which for now means the realm import.
 
+A tenant may use only the applications enabled for it. Enable or disable one (both are safe to repeat; disabling removes only the enablement, never what the tenant stored for it):
+
+```bash
+curl -s -X PUT 127.0.0.1:18081/api/platform/tenants/<tenant-id>/applications/billing -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE 127.0.0.1:18081/api/platform/tenants/<tenant-id>/applications/billing -H "Authorization: Bearer $TOKEN"
+```
+
+The stories that add roles and permissions check `TenantApplicationRepository.existsForCurrentTenant` before accepting an application's roles or permissions.
+
 A tenant user (for example the first Tenant Admin, after changing the temporary password) gets a token the same way with `-d scope="openid organization"` and the user's own `username` and `password`. The `organization` scope is required: it puts the tenant in the token. Then ask who you are:
 
 ```bash
