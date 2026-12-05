@@ -39,6 +39,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetails.of(HttpStatus.CONFLICT, "An application with this Keycloak client id already exists.");
     }
 
+    @ExceptionHandler(ApplicationNotFoundException.class)
+    ProblemDetail handleApplicationNotFound() {
+        return ProblemDetails.of(HttpStatus.NOT_FOUND, "The application was not found.");
+    }
+
     @ExceptionHandler(TenantNotFoundException.class)
     ProblemDetail handleTenantNotFound() {
         return ProblemDetails.of(HttpStatus.NOT_FOUND, "The tenant was not found.");
