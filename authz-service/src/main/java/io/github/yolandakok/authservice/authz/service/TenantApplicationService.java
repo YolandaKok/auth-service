@@ -32,7 +32,8 @@ public class TenantApplicationService {
     public void enable(UUID tenantId, String applicationKey) {
         Application application = requireBoth(tenantId, applicationKey);
         if (tenantApplicationRepository.enable(tenantId, application.getId()) == 1) {
-            LOG.info("Enabled application {} for tenant {}", applicationKey, tenantId);
+            // Log the ids, never the key from the URL: the key is caller input and could carry line breaks.
+            LOG.info("Enabled application {} for tenant {}", application.getId(), tenantId);
         }
     }
 
@@ -41,7 +42,7 @@ public class TenantApplicationService {
     public void disable(UUID tenantId, String applicationKey) {
         Application application = requireBoth(tenantId, applicationKey);
         if (tenantApplicationRepository.disable(tenantId, application.getId()) == 1) {
-            LOG.info("Disabled application {} for tenant {}", applicationKey, tenantId);
+            LOG.info("Disabled application {} for tenant {}", application.getId(), tenantId);
         }
     }
 
