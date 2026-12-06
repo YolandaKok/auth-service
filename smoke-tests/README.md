@@ -23,4 +23,4 @@ SMOKE_BASE_URL=http://127.0.0.1:18081 SMOKE_KEYCLOAK_URL=http://127.0.0.1:18180 
 
 The browser test needs Chromium. Install only that browser once with the library's own installer (no npm or `npx`; the version is `playwright.version` in the root `pom.xml`): `./mvnw -B -q -Psmoke -pl smoke-tests dependency:build-classpath -Dmdep.outputFile=/tmp/playwright-classpath.txt && java -cp "$(cat /tmp/playwright-classpath.txt)" com.microsoft.playwright.CLI install --with-deps chromium`, or let the library download all browsers on the first run. `SMOKE_UI_URL` must be `http://localhost:18082`: the Keycloak client and the token issuer use `localhost`. Run from a Docker build container, the browser cannot see the host's `localhost`; forward the ports (for example `socat` for 18081, 18082 and 18180) or run the suite on the host.
 
-In CI the smoke step also feeds SonarQube Cloud when the repository secret `SONAR_TOKEN` is set (see AGENTS.md for the one-time setup); without it the plain smoke run is used.
+In CI the `smoke-tests` job only runs these smoke tests; SonarQube Cloud analysis lives in the `backend` and `frontend` jobs (see AGENTS.md for the one-time setup).
