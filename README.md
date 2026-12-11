@@ -66,7 +66,7 @@ Compose refuses to start if `deploy/.env` is missing or a variable is empty. On 
 
 ### Configuration
 
-All configuration comes from environment variables, and no secret is committed. `deploy/.env.example` lists every variable: database users and passwords, the Keycloak bootstrap admin, `AUTHZ_SERVICE_CLIENT_SECRET` (the Admin API client of authz-service), `PLATFORM_ADMIN_PASSWORD` (the built-in Platform Admin user) and the SonarQube admin password. The admin UI image takes the public Keycloak URL, realm and client id as build arguments (`VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID`, set in `deploy/docker-compose.yml`). authz-service reads the `KEYCLOAK_*` settings and the resource-server issuer and key set URLs from its environment (see `authz-service/src/main/resources/application.properties`).
+All configuration comes from environment variables, and no secret is committed. `deploy/.env.example` lists every variable: database users and passwords, the Keycloak bootstrap admin, `AUTHZ_SERVICE_CLIENT_SECRET` (the Admin API client of authz-service), `PLATFORM_ADMIN_PASSWORD` (the built-in Platform Admin user) and the SonarQube admin password. The admin UI image holds no environment-specific value: it reads the public Keycloak URL, realm and client id from its container environment at start (`KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, set in `deploy/docker-compose.yml`; the container exits naming a missing one), so the same image runs locally, in development and later environments. Only `npm run dev` uses the `VITE_*` values of `admin-ui/.env.development`. authz-service reads the `KEYCLOAK_*` settings and the resource-server issuer and key set URLs from its environment (see `authz-service/src/main/resources/application.properties`).
 
 Every request is logged at DEBUG with method, path (no query string), status, duration, tenant id and subject (`anonymous` when unresolved), never tokens or bodies. It is on by default; set `LOGGING_LEVEL_IO_GITHUB_YOLANDAKOK_AUTHSERVICE_AUTHZ_CONFIG_REQUESTLOGGINGFILTER=INFO` to silence it.
 
@@ -95,6 +95,15 @@ curl -s -X POST 127.0.0.1:18081/api/platform/applications -H "Authorization: Bea
 ```
 
 Registering an application only records it (a duplicate key or client id is a 409); the Keycloak client itself must exist in the realm, which for now means the realm import.
+
+A tenant may use only the applications enabled for it. Enable or disable one (both are safe to repeat; disabling removes only the enablement, never what the tenant stored for it):
+
+```bash
+curl -s -X PUT 127.0.0.1:18081/api/platform/tenants/<tenant-id>/applications/billing -H "Authorization: Bearer $TOKEN"
+curl -s -X DELETE 127.0.0.1:18081/api/platform/tenants/<tenant-id>/applications/billing -H "Authorization: Bearer $TOKEN"
+```
+
+The stories that add roles and permissions check `TenantApplicationRepository.existsForCurrentTenant` before accepting an application's roles or permissions.
 
 A tenant user (for example the first Tenant Admin, after changing the temporary password) gets a token the same way with `-d scope="openid organization"` and the user's own `username` and `password`. The `organization` scope is required: it puts the tenant in the token. Then ask who you are:
 
@@ -146,11 +155,38 @@ The suite includes a browser test (Playwright for Java) that signs in to the adm
 ## Code quality
 
 - **Local SonarQube:** with the stack up, run `bash deploy/sonarqube-bootstrap.sh` once, then `./mvnw -B -Psmoke verify sonar:sonar` (with the smoke variables above) for the Java modules. The admin UI is a separate SonarQube project, `auth-service-admin-ui`: run `npm run test:coverage` in `admin-ui`, then `./mvnw -B -f admin-ui/pom.xml sonar:sonar`. The report is at http://127.0.0.1:19000/dashboard?id=auth-service. The exact commands, including the Docker build, are in `AGENTS.md`.
-- **SonarQube Cloud in CI:** the `stack` job analyses every pull request and `main` when the repository secret `SONAR_TOKEN` and the variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` are set, and the admin UI as its own project when `SONAR_UI_PROJECT_KEY` is set too. The quality gate is informational.
+- **SonarQube Cloud in CI:** the `backend` job (Java modules) and the `frontend` job (UI, after its coverage run) analyse every pull request and `main`, after their tests, when the repository secret `SONAR_TOKEN` and the variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` are set, and the admin UI as its own project when `SONAR_UI_PROJECT_KEY` is set too. The quality gate is informational.
 
 ## Continuous integration
 
 GitHub Actions (`.github/workflows/`) builds and tests the services, builds and tests the admin UI, starts the Compose stack and runs the smoke tests on every pull request and on `main`.
+The `Release` workflow (`release.yml`) is started by hand, runs the same checks without SonarQube on the commit to release and publishes the images (see Releases).
+
+## Environment configuration
+
+The images are the same in every environment; the environment supplies the values when a container starts, so nothing environment-specific is baked into an image or committed.
+
+| Kind | Examples | Where it lives |
+|------|----------|----------------|
+| Non-secret setting | `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID` of the admin UI; the `KEYCLOAK_*` and issuer settings of authz-service | Local: `deploy/docker-compose.yml`. Development and later: one Terraform variables file per environment (`dev`, `uat`, `prod`) that becomes the container environment (Stories 8.2 and 8.3) |
+| Secret | database passwords, `AUTHZ_SERVICE_CLIENT_SECRET`, `PLATFORM_ADMIN_PASSWORD` | Local: `deploy/.env` (gitignored, from `deploy/.env.example`). Cloud: AWS Secrets Manager read by the container, never the repository or a GitHub variable |
+
+Only the local environment exists today. The deploy workflow of Story 8.3 should use one GitHub Environment per target (`development`, `uat`, `production`), each with its own variables, its own AWS role and, for production, a manual approval. Two things differ per environment and must be prepared before uat or production: the Keycloak realm file `deploy/keycloak/authservice-realm.json` lists only `localhost` redirect URIs and web origins for the admin UI client, so each environment needs its own realm or client with its own URLs; and `admin-ui/nginx.conf` proxies `/api` to a fixed upstream `authz-service:8080`, which works in Compose but must become configurable, or be replaced by a load balancer route, in the cloud.
+
+## Releases
+
+**One manual run does the whole release.** In GitHub open Actions, choose the `Release` workflow, and run it on the `develop` branch with one of three bumps. The next version is worked out from the highest `vMAJOR.MINOR.PATCH` tag (with no tag yet, `minor` gives `v0.1.0` and `major` gives `v1.0.0`).
+
+- **`minor` or `major`:** releases the current tip of `develop`. The workflow cuts the branch `release/MAJOR.MINOR` from it and releases `vMAJOR.MINOR.0` (`v1.3.0`, or `v2.0.0` for a major).
+- **`patch`:** a fix for an already released version. Merge the fix into `develop` by pull request as usual, then run the workflow with `patch`, put the commits to include in `commits` (commit ids separated by spaces or commas, in order; for a merged pull request use the id of its merge commit) and, if it is not the highest release line, the branch in `branch` (for example `release/1.2`). The workflow cherry-picks exactly those commits onto the release branch and releases the next patch (`v1.2.1`). Nothing else from `develop` goes into a patch; a commit that does not apply cleanly stops the run and the message names it.
+
+The workflow then runs the backend, frontend and smoke-test checks on exactly the commit it will release. Only if all pass does it build the three images, create the release branch (or fast-forward it for a patch), push the images and create the GitHub release with generated notes that lists them; creating the release creates the tag `vX.Y.Z`, so a release that did not finish has no tag. Each image is also scanned for known vulnerabilities (Trivy); the result is in the run summary and never blocks the release. A published version is final: the workflow refuses to publish a version whose GitHub release exists. If only the publishing job failed, use "Re-run failed jobs" on the same run (a patch keeps its temporary `release-candidate/<run>` branch until the run succeeds, so the commit is still there; delete a leftover one by hand if you abandon the run); otherwise start a new run (when a major or minor run already cut its branch but never tagged it, delete that `release/X.Y` branch first, the run says so).
+
+**Branches.** Work lands in `develop` (pull requests from `feature/<story-key>` branches). `release/MAJOR.MINOR` branches are created and moved only by the workflow, never by hand. After a release of the highest line (a major, a minor, or a patch of it), merge its release branch into `main` by pull request, so `main` holds the last released code; a patch of an older line is not merged into `main`. Nobody pushes to `main` or `develop`. Deployments choose an image version, not a branch.
+
+**Images.** `ghcr.io/<owner>/auth-service-authz-service`, `ghcr.io/<owner>/auth-service-admin-ui` and `ghcr.io/<owner>/auth-service-demo-app` (owner in lower case), each tagged with the version (`1.2.0`) and the full commit SHA. There is no `latest` tag. The three are separate images and one release publishes all three with the same version. They are built again from the released commit, so they are not byte-identical to the images the smoke tests built through Compose; deploying a published version and checking it is Story 8.3. The `admin-ui` image takes `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` from its environment at start.
+
+**One-time GitHub setup.** After the first release, set each of the three packages to **Public** (the package page, Package settings, Change visibility); this cannot be done from the workflow, and a private package needs registry credentials wherever it is pulled. If a package with the same name already exists, add this repository under Manage Actions access with the Write role. The workflow uses only the repository `GITHUB_TOKEN` (`contents: write` in the jobs that create or delete branches and the release, `packages: write` in the publishing job alone); no secret has to be created. Optionally add a ruleset that protects the branches `release/*` and the tags `v*` so people cannot change them, and let GitHub Actions bypass it, because the workflow creates them. The Dockerfiles set `org.opencontainers.image.source`, which links each package to this repository.
 
 ## Contributing
 
