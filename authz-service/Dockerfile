@@ -15,6 +15,8 @@ RUN ./mvnw -B -pl authz-service -am package -DskipTests \
     && cp authz-service/target/authz-service-*.jar /workspace/app.jar
 
 FROM eclipse-temurin:25-jre
+# Links the published package to the repository, so the release workflow's GITHUB_TOKEN may push it.
+LABEL org.opencontainers.image.source="https://github.com/YolandaKok/auth-service"
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 WORKDIR /app
 COPY --from=build /workspace/app.jar app.jar

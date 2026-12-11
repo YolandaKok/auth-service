@@ -86,11 +86,12 @@ services:
   admin-ui:
     build:
       context: ../admin-ui
-      args:
-        # Public Keycloak URL as the browser sees it (the issuer of every token), realm and the UI's public client.
-        VITE_KEYCLOAK_URL: http://localhost:18180
-        VITE_KEYCLOAK_REALM: authservice
-        VITE_KEYCLOAK_CLIENT_ID: auth-service-admin-ui
+    environment:
+      # Read by the image at start (not at build time). Public Keycloak URL as the browser sees it (the issuer of
+      # every token), realm and the UI's public client.
+      KEYCLOAK_URL: http://localhost:18180
+      KEYCLOAK_REALM: authservice
+      KEYCLOAK_CLIENT_ID: auth-service-admin-ui
     ports:
       - "127.0.0.1:18082:8080"
     depends_on:

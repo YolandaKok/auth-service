@@ -1,0 +1,279 @@
+name: Release
+
+# One manual run does a whole release (see "Releases" in README.md). Run it from the develop branch and choose the bump:
+#   major, minor  cut release/MAJOR.MINOR from the tip of develop and release it as vMAJOR.MINOR.0
+#   patch         cherry-pick the given commits of develop onto an existing release branch and release the next patch
+# The same checks as the pull-request workflow run on exactly the commit that is released. Only if all pass are the
+# images pushed, the release branch created or advanced, and the GitHub release created; the release creates the tag.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Kind of release
+        type: choice
+        options: [minor, major, patch]
+        default: minor
+        required: true
+      commits:
+        description: "Patch only: commits of develop to cherry-pick, in order (ids separated by spaces or commas; a merge commit picks a merged pull request)"
+        type: string
+        required: false
+      branch:
+        description: "Patch only: release branch to patch, for example release/1.2 (empty: the highest one)"
+        type: string
+        required: false
+
+# Nothing is writable unless a job asks for it below.
+permissions:
+  contents: read
+
+# One release at a time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: "Plan the release"
+    runs-on: ubuntu-latest
+    # Writes only for a patch: the cherry-picked commit is pushed to a temporary branch so that every check job can
+    # fetch exactly the commit that will be released. The cleanup job deletes that branch.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      branch: ${{ steps.plan.outputs.branch }}
+      create_branch: ${{ steps.plan.outputs.create_branch }}
+      sha: ${{ steps.commit.outputs.sha }}
+      candidate: ${{ steps.commit.outputs.candidate }}
+    steps:
+      - name: Require the develop branch
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/develop ]; then
+            echo "::error::Run the release workflow from the develop branch, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          # Tags and release branches decide the next version.
+          fetch-depth: 0
+      - name: Self-test the release scripts
+        run: .github/scripts/test-release-scripts.sh
+      - name: Work out the version
+        id: plan
+        env:
+          BUMP: ${{ inputs.bump }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          # Without pipefail a failing script would hide behind tee and the run would go on with empty values.
+          set -euo pipefail
+          .github/scripts/next-release.sh "$BUMP" "$BRANCH" | tee -a "$GITHUB_OUTPUT"
+      - name: Fix the commit to release
+        id: commit
+        env:
+          BUMP: ${{ inputs.bump }}
+          COMMITS: ${{ inputs.commits }}
+          BASE_REF: ${{ steps.plan.outputs.base_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$BUMP" = patch ]; then
+            # The ids are split on purpose, without expanding wildcards; the script validates each one.
+            set -f
+            # shellcheck disable=SC2046
+            .github/scripts/prepare-patch.sh "$BASE_REF" $(echo "$COMMITS" | tr ',' ' ') | tee -a "$GITHUB_OUTPUT"
+            set +f
+            git push origin "HEAD:refs/heads/release-candidate/${RUN_ID}"
+            echo "candidate=release-candidate/${RUN_ID}" >> "$GITHUB_OUTPUT"
+          else
+            sha="$(git rev-parse --verify "$BASE_REF")"
+            echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # The three jobs below repeat the checks of pull-request.yml and main.yml without the SonarQube steps.
+  backend:
+    name: "Backend: build and tests"
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the build below then needs almost no download.
+        run: .github/scripts/maven-warm-up.sh
+      # Runs the unit and integration tests; authz-service uses Testcontainers (Docker is on the runner).
+      - run: ./mvnw -B verify
+
+  frontend:
+    name: "Frontend: build and tests"
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+      - name: Build
+        working-directory: admin-ui
+        run: |
+          # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
+          npm ci --ignore-scripts
+          npm run build
+      - name: Test
+        working-directory: admin-ui
+        run: npm test
+
+  smoke-tests:
+    name: "Smoke tests: Compose stack"
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the Maven steps below then need almost no download.
+        run: .github/scripts/maven-warm-up.sh -Psmoke
+      - name: Create stack configuration
+        run: cp deploy/.env.example deploy/.env
+      - name: Start the stack
+        run: docker compose -f deploy/docker-compose.yml up -d --build --wait
+      - name: Install Chromium for the browser smoke test
+        # The Playwright library of smoke-tests ships its own installer (playwright.version in pom.xml), so no npm package is needed
+        run: |
+          ./mvnw -B -q -Psmoke -pl smoke-tests dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/playwright-classpath.txt"
+          java -cp "$(cat "$RUNNER_TEMP/playwright-classpath.txt")" com.microsoft.playwright.CLI install --with-deps chromium
+      - name: Run smoke tests
+        env:
+          SMOKE_BASE_URL: http://127.0.0.1:18081
+          SMOKE_KEYCLOAK_URL: http://127.0.0.1:18180
+          # The browser test must use localhost: Keycloak's redirect URIs and token issuer are localhost
+          SMOKE_UI_URL: http://localhost:18082
+          # Chromium is installed in its own step; the Playwright library must not download every browser
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          # PLATFORM_ADMIN_PASSWORD and AUTHZ_SERVICE_CLIENT_SECRET come from the stack configuration
+          set -a
+          . deploy/.env
+          set +a
+          ./mvnw -B -Psmoke -pl smoke-tests verify
+      - name: Show stack logs on failure
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v
+
+  publish:
+    name: "Publish images and create the release"
+    needs: [prepare, backend, frontend, smoke-tests]
+    runs-on: ubuntu-latest
+    # Writes: packages for ghcr.io, and contents for the release branch and the release (which creates the tag).
+    # GITHUB_TOKEN only.
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      COMMIT: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          # Pushing the release branch needs the history.
+          fetch-depth: 0
+      - name: Work out the names
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "TAG=v${VERSION}" >> "$GITHUB_ENV"
+          echo "REGISTRY_PREFIX=ghcr.io/${owner}/auth-service" >> "$GITHUB_ENV"
+      - name: Refuse to publish a version that is already released
+        # A published release is final. A run that failed before the release was created may be started again; once
+        # the release exists, the next release is a new version.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::The release $TAG already exists; start a new release for the next version."
+            exit 1
+          fi
+      - name: Log in to ghcr.io
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          build() { # name, Dockerfile, context
+            docker build --file "$2" --tag "${REGISTRY_PREFIX}-$1:${VERSION}" --tag "${REGISTRY_PREFIX}-$1:${COMMIT}" "$3"
+          }
+          build authz-service authz-service/Dockerfile .
+          build demo-app demo-app/Dockerfile .
+          build admin-ui admin-ui/Dockerfile admin-ui
+      - name: Create or advance the release branch
+        # A new branch for a major or minor release, a fast-forward for a patch. Pushing the same commit again is a
+        # no-op, so a run started again after a later failure repeats it safely.
+        run: git push origin "${COMMIT}:refs/heads/${BRANCH}"
+      - name: Push the images
+        run: |
+          set -euo pipefail
+          for name in authz-service admin-ui demo-app; do
+            docker push "${REGISTRY_PREFIX}-${name}:${VERSION}"
+            docker push "${REGISTRY_PREFIX}-${name}:${COMMIT}"
+          done
+      - name: Scan the images for known vulnerabilities
+        # Informational: the result goes to the run summary and never blocks the release.
+        continue-on-error: true
+        run: |
+          for name in authz-service admin-ui demo-app; do
+            {
+              echo "### auth-service-${name}:${VERSION}"
+              echo '```'
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+                --exit-code 0 --severity HIGH,CRITICAL --format table "${REGISTRY_PREFIX}-${name}:${VERSION}" \
+                || echo "The scan did not run or failed; this is not a clean result."
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Create the GitHub release and its tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          notes="Images (also tagged with the commit \`${COMMIT}\`):
+          - \`${REGISTRY_PREFIX}-authz-service:${VERSION}\`
+          - \`${REGISTRY_PREFIX}-admin-ui:${VERSION}\`
+          - \`${REGISTRY_PREFIX}-demo-app:${VERSION}\`
+          "
+          # The release creates the tag $TAG on the released commit; no tag exists for a release that did not finish.
+          gh release create "$TAG" --target "$COMMIT" --title "$TAG" --generate-notes --notes "$notes"
+
+  cleanup:
+    name: "Remove the temporary candidate branch"
+    needs: [prepare, backend, frontend, smoke-tests, publish]
+    # Kept when publishing failed, so "Re-run failed jobs" can still fetch the commit; it goes when the run is repeated.
+    if: always() && needs.prepare.outputs.candidate != '' && needs.publish.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the candidate branch of a patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+        run: gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${CANDIDATE}" || echo "Nothing to delete."

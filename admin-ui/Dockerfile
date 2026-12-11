@@ -1,16 +1,19 @@
-# Build context is admin-ui/: docker build --build-arg VITE_KEYCLOAK_URL=... admin-ui
+# Build context is admin-ui/: docker build admin-ui
+# The image holds no environment-specific value: the Keycloak URL, realm and client id are read from the container
+# environment at start (docker/40-write-config.sh writes them to config.js), so one image runs in every environment.
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
 RUN npm ci --ignore-scripts
 COPY . .
-ARG VITE_KEYCLOAK_URL
-ARG VITE_KEYCLOAK_REALM
-ARG VITE_KEYCLOAK_CLIENT_ID
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
+# Links the published package to the repository, so the release workflow's GITHUB_TOKEN may push it.
+LABEL org.opencontainers.image.source="https://github.com/YolandaKok/auth-service"
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
+# The nginx user (101) overwrites config.js at start, so it owns the built files; it never runs as root.
+COPY --from=build --chown=101:101 /app/dist /usr/share/nginx/html
+COPY --chmod=755 docker/40-write-config.sh /docker-entrypoint.d/40-write-config.sh
 EXPOSE 8080

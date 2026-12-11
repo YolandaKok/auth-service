@@ -21,7 +21,7 @@ npm ci --ignore-scripts
 npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:18081 (override with AUTHZ_SERVICE_URL)
 ```
 
-`.env.development` holds the dev values of `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`. The Compose image gets the same three as build arguments (`deploy/docker-compose.yml`). Use `localhost`, not `127.0.0.1`: tokens are issued for `http://localhost:18180`, and the Keycloak client allows only the `localhost` origins `http://localhost:18082` and `http://localhost:5173`.
+`.env.development` holds the dev values of `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM` and `VITE_KEYCLOAK_CLIENT_ID`; only the dev server uses them. The image holds no such value: at start it reads `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` from the container environment (set in `deploy/docker-compose.yml`) and `docker/40-write-config.sh` writes them into `config.js`, which `index.html` loads and `src/config.ts` reads (the container exits naming a missing variable; nginx serves `config.js` with `Cache-Control: no-store`). One image therefore runs in every environment. `public/config.js` is an empty placeholder so the dev server does not return HTML for that script. Use `localhost`, not `127.0.0.1`: tokens are issued for `http://localhost:18180`, and the Keycloak client allows only the `localhost` origins `http://localhost:18082` and `http://localhost:5173`.
 
 ## Build and test
 
