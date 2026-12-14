@@ -1,7 +1,9 @@
 # Build context is admin-ui/: docker build admin-ui
 # The image holds no environment-specific value: the Keycloak URL, realm and client id are read from the container
 # environment at start (docker/40-write-config.sh writes them to config.js), so one image runs in every environment.
-FROM node:24-alpine AS build
+# The build stage runs on the builder's own platform (the built files are static and the same for every CPU); only the
+# nginx stage below is per target platform.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
