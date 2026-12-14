@@ -219,9 +219,9 @@ jobs:
         run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Set up QEMU
         # Only the small runtime stage of an image is built for the other CPU; the compilation runs natively.
-        uses: docker/setup-qemu-action@v4.4.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the images
         # Both platforms, nothing pushed: a build error stops the release before any branch or image is created. The
         # layers stay in the builder, so the push step below only uploads.
