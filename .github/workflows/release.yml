@@ -217,15 +217,24 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Set up QEMU
+        # Only the small runtime stage of an image is built for the other CPU; the compilation runs natively.
+        uses: docker/setup-qemu-action@v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
       - name: Build the images
+        # Both platforms, nothing pushed: a build error stops the release before any branch or image is created. The
+        # layers stay in the builder, so the push step below only uploads.
         run: |
           set -euo pipefail
-          build() { # name, Dockerfile, context
-            docker build --file "$2" --tag "${REGISTRY_PREFIX}-$1:${VERSION}" --tag "${REGISTRY_PREFIX}-$1:${COMMIT}" "$3"
-          }
-          build authz-service authz-service/Dockerfile .
-          build demo-app demo-app/Dockerfile .
-          build admin-ui admin-ui/Dockerfile admin-ui
+          for name in authz-service demo-app admin-ui; do
+            case "$name" in
+              admin-ui) context=admin-ui ;;
+              *) context=. ;;
+            esac
+            docker buildx build --platform linux/amd64,linux/arm64 --file "${name}/Dockerfile" \
+              --tag "${REGISTRY_PREFIX}-${name}:${VERSION}" --tag "${REGISTRY_PREFIX}-${name}:${COMMIT}" "$context"
+          done
       - name: Create or advance the release branch
         # A new branch for a major or minor release, a fast-forward for a patch. Pushing the same commit again is a
         # no-op, so a run started again after a later failure repeats it safely.
@@ -233,9 +242,13 @@ jobs:
       - name: Push the images
         run: |
           set -euo pipefail
-          for name in authz-service admin-ui demo-app; do
-            docker push "${REGISTRY_PREFIX}-${name}:${VERSION}"
-            docker push "${REGISTRY_PREFIX}-${name}:${COMMIT}"
+          for name in authz-service demo-app admin-ui; do
+            case "$name" in
+              admin-ui) context=admin-ui ;;
+              *) context=. ;;
+            esac
+            docker buildx build --platform linux/amd64,linux/arm64 --file "${name}/Dockerfile" --push \
+              --tag "${REGISTRY_PREFIX}-${name}:${VERSION}" --tag "${REGISTRY_PREFIX}-${name}:${COMMIT}" "$context"
           done
       - name: Scan the images for known vulnerabilities
         # Informational: the result goes to the run summary and never blocks the release.
@@ -245,7 +258,7 @@ jobs:
             {
               echo "### auth-service-${name}:${VERSION}"
               echo '```'
-              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+              docker run --rm aquasec/trivy:0.77.0 image \
                 --exit-code 0 --severity HIGH,CRITICAL --format table "${REGISTRY_PREFIX}-${name}:${VERSION}" \
                 || echo "The scan did not run or failed; this is not a clean result."
               echo '```'
