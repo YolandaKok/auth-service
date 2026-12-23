@@ -1,5 +1,7 @@
 # Build context is the repository root: docker build -f demo-app/Dockerfile .
-FROM eclipse-temurin:25-jdk AS build
+# The build stage runs on the builder's own platform (the jar is the same for every CPU); only the runtime stage below
+# is built per target platform, so a multi-platform build needs no emulation for Maven.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
