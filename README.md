@@ -115,6 +115,34 @@ The tenant always comes from the token. Every `/api/**` path except `/api/platfo
 
 Errors are RFC 9457 problem details.
 
+### A Platform Admin token in a deployed environment
+
+A deployed environment switches the password-grant client `auth-service-api` off (`AUTH_SERVICE_API_ENABLED=false`), so the
+`curl -d grant_type=password` above does not work there. The Platform Admin signs in with the client `auth-service-ops`
+instead: authorization code with PKCE (S256), no password grant, and redirects only to the local machine (`localhost` or
+`127.0.0.1`). The realm of every environment has it; locally it works the same against `http://localhost:18180`.
+
+```bash
+BASE=https://<the environment's hostname>             # locally: http://localhost:18180
+REDIRECT=http://localhost:8765/callback               # nothing listens there; the browser only shows the address
+VERIFIER=$(openssl rand -base64 48 | tr -d '=+/\n' | cut -c1-64)
+CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+echo "$BASE/realms/authservice/protocol/openid-connect/auth?client_id=auth-service-ops&redirect_uri=$REDIRECT&response_type=code&scope=openid&code_challenge=$CHALLENGE&code_challenge_method=S256"
+```
+
+Open the printed address and sign in as `platform-admin` (in AWS the password is the secret
+`auth-service/<environment>/platform-admin-password`). The browser then tries to open `http://localhost:8765/callback?...&code=...`
+and says it cannot connect; copy the value of `code` from the address bar and exchange it quickly (the code lives for about a
+minute):
+
+```bash
+TOKEN=$(curl -s -d grant_type=authorization_code -d client_id=auth-service-ops --data-urlencode "redirect_uri=$REDIRECT" \
+  -d code='<the code>' -d code_verifier="$VERIFIER" "$BASE/realms/authservice/protocol/openid-connect/token" | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/platform/tenants"
+```
+
+A request without S256, a code with another verifier and a redirect to any other address are refused.
+
 ## Sign in to the admin UI
 
 1. Start the stack (above) and create a tenant as the Platform Admin (the API is the only way to create one):
