@@ -1,0 +1,257 @@
+name: Deploy to development
+
+# Every push to develop is checked, built into three images tagged with the commit, deployed to the development environment on
+# AWS and checked there (see "Development environment" in README.md). A manual run does the same for any branch, tag or commit,
+# but its deploy job uses the GitHub Environment dev-manual, which waits for a reviewer.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build and deploy (the deploy waits for the reviewer of the Environment dev-manual)
+        type: string
+        required: true
+
+# Nothing is writable unless a job asks for it below.
+permissions:
+  contents: read
+
+# One deploy at a time, never cancelled while running. GitHub keeps one waiting run per group and replaces an older waiting
+# run with a newer one, so after a burst of merges the newest commit is the one left running.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: "Fix the commit"
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A push builds its own commit; a manual run builds the ref given. A ref that does not exist stops the run here.
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - name: Self-test the deploy scripts
+        run: .github/scripts/test-deploy-scripts.sh
+      - name: Fix the commit
+        id: commit
+        run: echo "sha=$(git rev-parse --verify HEAD)" | tee -a "$GITHUB_OUTPUT"
+
+  # The three jobs below repeat the checks of pull-request.yml and release.yml without the SonarQube steps: change them together.
+  backend:
+    name: "Backend: build and tests"
+    timeout-minutes: 45
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the build below then needs almost no download.
+        run: .github/scripts/maven-warm-up.sh
+      # Runs the unit and integration tests; authz-service uses Testcontainers (Docker is on the runner).
+      - run: ./mvnw -B verify
+
+  frontend:
+    name: "Frontend: build and tests"
+    timeout-minutes: 45
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+      - name: Build
+        working-directory: admin-ui
+        run: |
+          # Reproducible install from the lockfile; lifecycle scripts of dependencies never run.
+          npm ci --ignore-scripts
+          npm run build
+      - name: Test
+        working-directory: admin-ui
+        run: npm test
+
+  smoke-tests:
+    name: "Smoke tests: Compose stack"
+    timeout-minutes: 45
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Download Maven dependencies
+        # Retries when Maven Central answers 429 Too Many Requests; the Maven steps below then need almost no download.
+        run: .github/scripts/maven-warm-up.sh -Psmoke
+      - name: Create stack configuration
+        run: cp deploy/.env.example deploy/.env
+      - name: Start the stack
+        run: docker compose -f deploy/docker-compose.yml up -d --build --wait
+      - name: Install Chromium for the browser smoke test
+        # The Playwright library of smoke-tests ships its own installer (playwright.version in pom.xml), so no npm package is needed
+        run: |
+          ./mvnw -B -q -Psmoke -pl smoke-tests dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/playwright-classpath.txt"
+          java -cp "$(cat "$RUNNER_TEMP/playwright-classpath.txt")" com.microsoft.playwright.CLI install --with-deps chromium
+      - name: Run smoke tests
+        env:
+          SMOKE_BASE_URL: http://127.0.0.1:18081
+          SMOKE_KEYCLOAK_URL: http://127.0.0.1:18180
+          # The browser test must use localhost: Keycloak's redirect URIs and token issuer are localhost
+          SMOKE_UI_URL: http://localhost:18082
+          # Chromium is installed in its own step; the Playwright library must not download every browser
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          # PLATFORM_ADMIN_PASSWORD and AUTHZ_SERVICE_CLIENT_SECRET come from the stack configuration
+          set -a
+          . deploy/.env
+          set +a
+          ./mvnw -B -Psmoke -pl smoke-tests verify
+      - name: Show stack logs on failure
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v
+
+  publish:
+    name: "Publish the images"
+    timeout-minutes: 60
+    needs: [prepare, backend, frontend, smoke-tests]
+    runs-on: ubuntu-latest
+    # packages for ghcr.io; GITHUB_TOKEN only.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMMIT: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Work out the names
+        run: echo "REGISTRY_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/auth-service" >> "$GITHUB_ENV"
+      - name: Log in to ghcr.io
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Set up QEMU
+        # Only the small runtime stage of an image is built for the other CPU; the compilation runs natively.
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push the images
+        # The tag is the full commit SHA and nothing else: no latest, no branch name. demo-app is not deployed, so it is not built.
+        run: |
+          set -euo pipefail
+          for name in keycloak authz-service admin-ui; do
+            case "$name" in
+              admin-ui) context=admin-ui; dockerfile=admin-ui/Dockerfile ;;
+              keycloak) context=deploy/keycloak; dockerfile=deploy/keycloak/Dockerfile ;;
+              *) context=.; dockerfile="${name}/Dockerfile" ;;
+            esac
+            docker buildx build --platform linux/amd64,linux/arm64 --file "$dockerfile" --push \
+              --tag "${REGISTRY_PREFIX}-${name}:${COMMIT}" "$context"
+          done
+
+  deploy:
+    name: "Deploy and check"
+    timeout-minutes: 40
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    # dev has no reviewer and only accepts develop; dev-manual has a reviewer and accepts any branch. Each holds the variables
+    # AWS_ROLE_ARN, AWS_REGION, ECS_CLUSTER and DEPLOY_URL, and the same AWS role trusts both.
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'dev-manual' || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      COMMIT: ${{ needs.prepare.outputs.sha }}
+      CLUSTER: ${{ vars.ECS_CLUSTER }}
+      DEPLOY_URL: ${{ vars.DEPLOY_URL }}
+    steps:
+      # The scripts come from the commit the workflow runs from (it has this file), whatever commit is deployed.
+      - name: Require the Environment variables
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+        run: |
+          missing=""
+          for name in AWS_ROLE_ARN AWS_REGION ECS_CLUSTER DEPLOY_URL; do
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set these variables in the GitHub Environment of this job:${missing}"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Sign in to AWS
+        id: signin
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-${{ github.run_id }}
+      - name: Move the services to the new images
+        id: deploy
+        run: |
+          .github/scripts/deploy-ecs.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/auth-service" "$COMMIT" keycloak authz-service admin-ui
+      - name: Show the services
+        if: always() && steps.signin.outcome == 'success'
+        # Only a report: a failure here must not skip the public checks below.
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo "## Services of ${CLUSTER}"
+            echo
+            aws ecs describe-services --cluster "$CLUSTER" \
+              --services "${CLUSTER}-keycloak" "${CLUSTER}-authz-service" "${CLUSTER}-admin-ui" | .github/scripts/ecs-report.sh
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the deployed environment
+        id: checks
+        run: |
+          status=0
+          .github/scripts/deployed-checks.sh "$DEPLOY_URL" > checks.txt 2>&1 || status=$?
+          {
+            echo "## Public checks"
+            echo
+            echo '```'
+            cat checks.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat checks.txt
+          exit "$status"
+      - name: Summarize the run
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "## Deployment of ${COMMIT}"
+            echo
+            echo "- Commit: \`${COMMIT}\`"
+            echo "- URL: ${DEPLOY_URL}"
+            echo "- Result: ${RESULT}"
+          } >> "$GITHUB_STEP_SUMMARY"
