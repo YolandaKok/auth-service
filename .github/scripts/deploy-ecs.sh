@@ -42,9 +42,17 @@ for service in "$@"; do
     exit 1
   fi
 
-  # The wait also ends when the circuit breaker rolled back to the old revision, so look at what the service runs now.
-  result="$(aws ecs describe-services --cluster "$CLUSTER" --services "$name" --output json |
-    jq -r --arg arn "$arn" '.services[0].deployments[] | select(.status == "PRIMARY") | "\(.taskDefinition) \(.rolloutState // "COMPLETED")"')"
+  # The wait also ends when the circuit breaker rolled back to the old revision, so look at what the service runs now. ECS marks
+  # the rollout COMPLETED a little after the service is stable, so IN_PROGRESS is polled for a while before it counts as failed.
+  attempts="${ROLLOUT_POLL_ATTEMPTS:-36}"
+  interval="${ROLLOUT_POLL_SECONDS:-10}"
+  result=""
+  for ((attempt = 1; attempt <= attempts; attempt++)); do
+    result="$(aws ecs describe-services --cluster "$CLUSTER" --services "$name" --output json |
+      jq -r --arg arn "$arn" '.services[0].deployments[] | select(.status == "PRIMARY") | "\(.taskDefinition) \(.rolloutState // "COMPLETED")"')"
+    [[ "$result" == "$arn IN_PROGRESS" ]] || break
+    sleep "$interval"
+  done
   if [[ "$result" != "$arn COMPLETED" ]]; then
     echo "::error::${name} did not roll out ${arn}: ${result:-no primary deployment}."
     exit 1
