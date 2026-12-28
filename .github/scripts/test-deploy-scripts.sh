@@ -54,6 +54,10 @@ JSON
     case "$STUB_OUTCOME" in
       rolled-back) arn="arn:aws:ecs:eu-central-1:1:task-definition/$svc:3"; state=COMPLETED ;;
       failed) arn="$(cat "$STUB_DIR/updated-$svc")"; state=FAILED ;;
+      slow) # IN_PROGRESS for the first two looks, then COMPLETED
+        arn="$(cat "$STUB_DIR/updated-$svc")"; echo x >> "$STUB_DIR/looks"
+        if [[ "$(wc -l < "$STUB_DIR/looks")" -le 2 ]]; then state=IN_PROGRESS; else state=COMPLETED; fi ;;
+      stuck) arn="$(cat "$STUB_DIR/updated-$svc")"; state=IN_PROGRESS ;;
       *) arn="$(cat "$STUB_DIR/updated-$svc")"; state=COMPLETED ;;
     esac
     echo "{\"services\":[{\"deployments\":[{\"status\":\"PRIMARY\",\"taskDefinition\":\"$arn\",\"rolloutState\":\"$state\"}]}]}"
@@ -67,7 +71,7 @@ run_deploy() { # outcome, service...
   local outcome="$1"; shift
   : > "$work/log"
   rm -f "$work"/registered-* "$work"/updated-*
-  PATH="$work/bin:$PATH" STUB_LOG="$work/log" STUB_DIR="$work" STUB_OUTCOME="$outcome" CLUSTER=auth-service-dev \
+  PATH="$work/bin:$PATH" STUB_LOG="$work/log" STUB_DIR="$work" STUB_OUTCOME="$outcome" CLUSTER=auth-service-dev ROLLOUT_POLL_SECONDS=0 ROLLOUT_POLL_ATTEMPTS=5 \
     "$here/deploy-ecs.sh" ghcr.io/owner/auth-service abc123 "$@" > "$work/out" 2>&1
 }
 
@@ -92,6 +96,8 @@ if run_deploy rolled-back keycloak authz-service; then fail "a rolled-back deplo
   grep -q "did not roll out" "$work/out" && pass "a rollback fails the deploy and names the service" || fail "the rollback message is missing"
   grep -q 'update-service.*authz-service' "$work/log" && fail "the next service was updated after a failure" || pass "nothing after the failed service is updated"
 fi
+if run_deploy slow keycloak; then pass "a rollout still IN_PROGRESS right after the wait is polled until COMPLETED"; else fail "a slow COMPLETED was reported as failed: $(cat "$work/out")"; fi
+if run_deploy stuck keycloak; then fail "a rollout that stays IN_PROGRESS passed"; else grep -q "IN_PROGRESS" "$work/out" && pass "a rollout that never completes fails with its state" || fail "the IN_PROGRESS message is missing"; fi
 if run_deploy failed keycloak; then fail "a failed rollout passed"; else pass "a failed rollout fails the deploy"; fi
 if run_deploy timeout keycloak; then fail "a wait timeout passed"; else grep -q "did not become stable" "$work/out" && pass "a wait timeout fails the deploy" || fail "timeout message missing"; fi
 if PATH="$work/bin:$PATH" STUB_LOG="$work/log" STUB_DIR="$work" STUB_OUTCOME=no-container CLUSTER=auth-service-dev "$here/deploy-ecs.sh" ghcr.io/o/a abc keycloak >"$work/out" 2>&1; then
