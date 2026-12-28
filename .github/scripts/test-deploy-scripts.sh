@@ -32,7 +32,7 @@ echo "aws $*" >> "$STUB_LOG"
 case "$1 $2" in
   "ecs describe-task-definition")
     family="$4"
-    container="${family#auth-service-dev-}"; [[ "$STUB_OUTCOME" == no-container ]] && container=other
+    container="$family"; [[ "$STUB_OUTCOME" == no-container ]] && container=other
     cat <<JSON
 {"taskDefinitionArn":"arn:aws:ecs:eu-central-1:1:task-definition/$family:3","family":"$family","revision":3,"status":"ACTIVE",
  "requiresAttributes":[{"name":"x"}],"compatibilities":["FARGATE"],"registeredAt":"2026-01-01","registeredBy":"arn:x",
@@ -80,7 +80,7 @@ for svc in keycloak authz-service admin-ui; do
   grep -q "ecs update-service --cluster auth-service-dev --service auth-service-dev-${svc} --task-definition arn:aws:ecs:eu-central-1:1:task-definition/auth-service-dev-${svc}:4$" "$work/log" || ok=false
 done
 $ok && pass "each service is updated to its own newly registered task definition" || fail "update-service did not get the new task definition: $(grep update-service "$work/log")"
-[[ "$(jq -r '.containerDefinitions[] | select(.name=="keycloak").image' "$work/registered-auth-service-dev-keycloak")" == "ghcr.io/owner/auth-service-keycloak:abc123" ]] \
+[[ "$(jq -r '.containerDefinitions[] | select(.name=="auth-service-dev-keycloak").image' "$work/registered-auth-service-dev-keycloak")" == "ghcr.io/owner/auth-service-keycloak:abc123" ]] \
   && pass "the service container gets the new image" || fail "the image was not swapped"
 [[ "$(jq -r '.containerDefinitions[] | select(.name=="db-init").image' "$work/registered-auth-service-dev-keycloak")" == "postgres:17" ]] \
   && pass "the db-init container is untouched" || fail "db-init was changed"

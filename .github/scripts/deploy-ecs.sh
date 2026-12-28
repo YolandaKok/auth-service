@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Moves the ECS services of one environment to new images: for each service, in the order given, it copies the latest task
-# definition revision of the family, swaps the image of the container named like the service, registers the copy, updates the
-# service and waits until the deployment is stable. A rollout that ECS rolled back counts as a failure.
+# definition revision of the family, swaps the image of the container named like the ECS service (the full name, for example
+# auth-service-dev-keycloak), registers the copy, updates the service and waits until the deployment is stable. A rollout that ECS rolled back counts as a failure.
 #
 # Usage: deploy-ecs.sh <image-prefix> <tag> <service>...
 #   image-prefix  for example ghcr.io/owner/auth-service; the image of <service> is <image-prefix>-<service>:<tag>
 # Environment: CLUSTER (for example auth-service-dev; services and families are <CLUSTER>-<service>), AWS_REGION (read by the aws CLI).
-# Only the container named like the service changes (never an init container such as db-init); tags are not copied.
+# Only the container named like the ECS service changes (never an init container such as db-init); tags are not copied.
 set -euo pipefail
 
 if (($# < 3)); then
@@ -25,7 +25,7 @@ for service in "$@"; do
 
   current="$(aws ecs describe-task-definition --task-definition "$name" --query taskDefinition --output json)"
   # Fields that ECS sets itself are not accepted by register-task-definition.
-  next="$(jq --arg container "$service" --arg image "$image" '
+  next="$(jq --arg container "$name" --arg image "$image" '
     if any(.containerDefinitions[]; .name == $container) then
       del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
       | .containerDefinitions |= map(if .name == $container then .image = $image else . end)
