@@ -115,6 +115,34 @@ The tenant always comes from the token. Every `/api/**` path except `/api/platfo
 
 Errors are RFC 9457 problem details.
 
+### A Platform Admin token in a deployed environment
+
+A deployed environment switches the password-grant client `auth-service-api` off (`AUTH_SERVICE_API_ENABLED=false`), so the
+`curl -d grant_type=password` above does not work there. The Platform Admin signs in with the client `auth-service-ops`
+instead: authorization code with PKCE (S256), no password grant, and redirects only to the local machine (`localhost` or
+`127.0.0.1`). The realm of every environment has it; locally it works the same against `http://localhost:18180`.
+
+```bash
+BASE=https://<the environment's hostname>             # locally: http://localhost:18180
+REDIRECT=http://localhost:8765/callback               # nothing listens there; the browser only shows the address
+VERIFIER=$(openssl rand -base64 48 | tr -d '=+/\n' | cut -c1-64)
+CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+echo "$BASE/realms/authservice/protocol/openid-connect/auth?client_id=auth-service-ops&redirect_uri=$REDIRECT&response_type=code&scope=openid&code_challenge=$CHALLENGE&code_challenge_method=S256"
+```
+
+Open the printed address and sign in as `platform-admin` (in AWS the password is the secret
+`auth-service/<environment>/platform-admin-password`). The browser then tries to open `http://localhost:8765/callback?...&code=...`
+and says it cannot connect; copy the value of `code` from the address bar and exchange it quickly (the code lives for about a
+minute):
+
+```bash
+TOKEN=$(curl -s -d grant_type=authorization_code -d client_id=auth-service-ops --data-urlencode "redirect_uri=$REDIRECT" \
+  -d code='<the code>' -d code_verifier="$VERIFIER" "$BASE/realms/authservice/protocol/openid-connect/token" | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/api/platform/tenants"
+```
+
+A request without S256, a code with another verifier and a redirect to any other address are refused.
+
 ## Sign in to the admin UI
 
 1. Start the stack (above) and create a tenant as the Platform Admin (the API is the only way to create one):
@@ -161,6 +189,7 @@ The suite includes a browser test (Playwright for Java) that signs in to the adm
 
 GitHub Actions (`.github/workflows/`) builds and tests the services, builds and tests the admin UI, starts the Compose stack and runs the smoke tests on every pull request and on `main`.
 The `Release` workflow (`release.yml`) is started by hand, runs the same checks without SonarQube on the commit to release and publishes the images (see Releases).
+The `Deploy to development` workflow (`deploy-dev.yml`) runs on every push to `develop` and builds, deploys and checks that commit (see AWS environment).
 
 ## Environment configuration
 
@@ -180,17 +209,41 @@ Only the local environment exists today. The deploy workflow of Story 8.3 should
 - **`minor` or `major`:** releases the current tip of `develop`. The workflow cuts the branch `release/MAJOR.MINOR` from it and releases `vMAJOR.MINOR.0` (`v1.3.0`, or `v2.0.0` for a major).
 - **`patch`:** a fix for an already released version. Merge the fix into `develop` by pull request as usual, then run the workflow with `patch`, put the commits to include in `commits` (commit ids separated by spaces or commas, in order; for a merged pull request use the id of its merge commit) and, if it is not the highest release line, the branch in `branch` (for example `release/1.2`). The workflow cherry-picks exactly those commits onto the release branch and releases the next patch (`v1.2.1`). Nothing else from `develop` goes into a patch; a commit that does not apply cleanly stops the run and the message names it.
 
-The workflow then runs the backend, frontend and smoke-test checks on exactly the commit it will release. Only if all pass does it build the three images, create the release branch (or fast-forward it for a patch), push the images and create the GitHub release with generated notes that lists them; creating the release creates the tag `vX.Y.Z`, so a release that did not finish has no tag. Each image is also scanned for known vulnerabilities (Trivy); the result is in the run summary and never blocks the release. A published version is final: the workflow refuses to publish a version whose GitHub release exists. If only the publishing job failed, use "Re-run failed jobs" on the same run (a patch keeps its temporary `release-candidate/<run>` branch until the run succeeds, so the commit is still there; delete a leftover one by hand if you abandon the run); otherwise start a new run (when a major or minor run already cut its branch but never tagged it, delete that `release/X.Y` branch first, the run says so).
+The workflow then runs the backend, frontend and smoke-test checks on exactly the commit it will release. Only if all pass does it build the four images, create the release branch (or fast-forward it for a patch), push the images and create the GitHub release with generated notes that lists them; creating the release creates the tag `vX.Y.Z`, so a release that did not finish has no tag. Each image is also scanned for known vulnerabilities (Trivy); the result is in the run summary and never blocks the release. A published version is final: the workflow refuses to publish a version whose GitHub release exists. If only the publishing job failed, use "Re-run failed jobs" on the same run (a patch keeps its temporary `release-candidate/<run>` branch until the run succeeds, so the commit is still there; delete a leftover one by hand if you abandon the run); otherwise start a new run (when a major or minor run already cut its branch but never tagged it, delete that `release/X.Y` branch first, the run says so).
 
 **Branches.** Work lands in `develop` (pull requests from `feature/<story-key>` branches). `release/MAJOR.MINOR` branches are created and moved only by the workflow, never by hand. After a release of the highest line (a major, a minor, or a patch of it), merge its release branch into `main` by pull request, so `main` holds the last released code; a patch of an older line is not merged into `main`. Nobody pushes to `main` or `develop`. Deployments choose an image version, not a branch.
 
-**Images.** `ghcr.io/<owner>/auth-service-authz-service`, `ghcr.io/<owner>/auth-service-admin-ui` and `ghcr.io/<owner>/auth-service-demo-app` (owner in lower case), each tagged with the version (`1.2.0`) and the full commit SHA. There is no `latest` tag. Every image is multi-platform (`linux/amd64` and `linux/arm64`), so the same tag runs on Intel and AMD machines, on Apple Silicon and on AWS Graviton; Docker picks the right one. The compilation runs on the runner's own CPU, and only the small runtime layer is built for the other platform. The three are separate images and one release publishes all three with the same version. They are built again from the released commit (the smoke tests use the `amd64` build of the runner), so they are not byte-identical to the images the smoke tests built through Compose; deploying a published version and checking it is Story 8.3. The `admin-ui` image takes `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` from its environment at start.
+**Images.** `ghcr.io/<owner>/auth-service-authz-service`, `ghcr.io/<owner>/auth-service-admin-ui`, `ghcr.io/<owner>/auth-service-demo-app` and `ghcr.io/<owner>/auth-service-keycloak` (Keycloak with the realm and the Warm Sunset theme inside, `deploy/keycloak/Dockerfile`, for environments that cannot mount files; owner in lower case), each tagged with the version (`1.2.0`) and the full commit SHA. There is no `latest` tag. Every image is multi-platform (`linux/amd64` and `linux/arm64`), so the same tag runs on Intel and AMD machines, on Apple Silicon and on AWS Graviton; Docker picks the right one. The compilation runs on the runner's own CPU, and only the small runtime layer is built for the other platform. The three are separate images and one release publishes all three with the same version. They are built again from the released commit (the smoke tests use the `amd64` build of the runner), so they are not byte-identical to the images the smoke tests built through Compose; deploying a published version and checking it is Story 8.3. The `admin-ui` image takes `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` from its environment at start.
 
-**One-time GitHub setup.** After the first release, set each of the three packages to **Public** (the package page, Package settings, Change visibility); this cannot be done from the workflow, and a private package needs registry credentials wherever it is pulled. If a package with the same name already exists, add this repository under Manage Actions access with the Write role. The workflow uses only the repository `GITHUB_TOKEN` (`contents: write` in the jobs that create or delete branches and the release, `packages: write` in the publishing job alone); no secret has to be created. Optionally add a ruleset that protects the branches `release/*` and the tags `v*` so people cannot change them, and let GitHub Actions bypass it, because the workflow creates them. The Dockerfiles set `org.opencontainers.image.source`, which links each package to this repository.
+**One-time GitHub setup.** After the first release, set each of the four packages to **Public** (the package page, Package settings, Change visibility); this cannot be done from the workflow, and a private package needs registry credentials wherever it is pulled. If a package with the same name already exists, add this repository under Manage Actions access with the Write role. The workflow uses only the repository `GITHUB_TOKEN` (`contents: write` in the jobs that create or delete branches and the release, `packages: write` in the publishing job alone); no secret has to be created. Optionally add a ruleset that protects the branches `release/*` and the tags `v*` so people cannot change them, and let GitHub Actions bypass it, because the workflow creates them. The Dockerfiles set `org.opencontainers.image.source`, which links each package to this repository.
 
 ## AWS environment
 
-The infrastructure of the AWS development environment is Terraform in its own private repository, `YolandaKok/auth-service-infra` (state in an encrypted S3 bucket in `eu-central-1`, secrets in AWS Secrets Manager under `auth-service/<environment>/<name>`, no secret or AWS key in GitHub). Its README has the bootstrap, apply, destroy, the list of secrets (generated by Terraform, and the ones created by hand such as the Google OAuth and SMTP credentials) and the cost. The deploy workflow stays here: it signs in to AWS through GitHub OIDC with the role `auth-service-<environment>-deploy` that the infra repository creates, so one GitHub Environment per target (`dev` first) needs the variables `AWS_ROLE_ARN` and `AWS_REGION` (set them from the Terraform outputs). To work on both repositories from one folder, clone the infra repository next to this one and link it with `ln -s ../auth-service-infra infra && echo /infra >> .git/info/exclude` (both are local; nothing is committed).
+The infrastructure of the AWS development environment is Terraform in its own private repository, `YolandaKok/auth-service-infra` (state in an encrypted S3 bucket in `eu-central-1`, secrets in AWS Secrets Manager under `auth-service/<environment>/<name>`, no secret or AWS key in GitHub). Its README has the bootstrap, apply, destroy, the list of secrets (generated by Terraform, and the ones created by hand such as the Google OAuth and SMTP credentials) and the cost. The deploy workflow stays here: it signs in to AWS through GitHub OIDC with the role `auth-service-<environment>-deploy` that the infra repository creates, so one GitHub Environment per target (`dev` first) needs the variables listed below. To work on both repositories from one folder, clone the infra repository next to this one and link it with `ln -s ../auth-service-infra infra && echo /infra >> .git/info/exclude` (both are local; nothing is committed).
+
+### Deploying to the development environment
+
+`deploy-dev.yml` (Story 8.4) runs on every push to `develop`, and by hand for any branch, tag or commit (Actions, `Deploy to development`, Run workflow, input `ref`; a ref that does not exist stops the run).
+
+1. **Checks.** The backend, frontend and Compose smoke-test jobs of the pull-request workflow (without SonarQube) run on the exact commit. If one fails, nothing is published or deployed. The authenticated smoke suite runs here, against the Compose stack, and not against AWS: the password grant is off in a deployed environment, `/admin/*` is not routed and the secrets stay in AWS.
+2. **Images.** `ghcr.io/<owner>/auth-service-{keycloak,authz-service,admin-ui}` are built for `linux/amd64` and `linux/arm64` and pushed tagged with the full commit SHA only, never `latest`. (`demo-app` is not an ECS service and is not deployed.)
+3. **Deploy.** The `deploy` job assumes the role `auth-service-<environment>-deploy` through GitHub OIDC (no AWS key or secret in GitHub). For each service, in the order Keycloak, authz-service, admin-ui, `.github/scripts/deploy-ecs.sh` copies the latest task definition revision of the family, changes only the image of the container named like the service (never the `db-init` init container), registers it, updates the service and waits until it is stable. A rollout that ECS rolled back (circuit breaker) or that never becomes healthy fails the run; the summary shows service, rollout state and reason (`.github/scripts/ecs-report.sh`).
+4. **Public checks.** `.github/scripts/deployed-checks.sh` runs three checks without credentials against `DEPLOY_URL`: the admin UI answers 200, the Keycloak OIDC discovery of realm `authservice` answers and its `issuer` is `<DEPLOY_URL>/realms/authservice`, and `/api/me` without a token answers 401. A failed check is named with the expected and the actual value. The summary shows the commit, the URL and the result.
+
+**Several merges in a row.** The workflow has one concurrency group and never cancels a running deploy; GitHub keeps one waiting run and replaces it by a newer one, so the newest commit is the one left running. A manual run that waits for its reviewer holds the group meanwhile.
+
+**GitHub Environments** (Settings, Environments), both with the variables `AWS_ROLE_ARN` (the `deploy_role_arn` output of the infrastructure foundation), `AWS_REGION`, `ECS_CLUSTER` (for example `auth-service-dev`) and `DEPLOY_URL` (for example `https://auth-service-demo.click`), and no secrets:
+
+| Environment | Used by | Reviewer | Deployment branches |
+|-------------|---------|----------|---------------------|
+| `dev` | push to `develop` | none | `develop` only |
+| `dev-manual` | manual run of any ref | you | any |
+
+The role trusts exactly these two Environments of this repository (`foundation` of `auth-service-infra`, applied by hand).
+
+**Image retention.** Every merge adds three versions to ghcr.io, and nothing removes them. Cleanup is deferred on purpose: the environment may run any recent SHA, a release image is also tagged with its commit, and a wrong deletion costs more than the storage of public images. When the list grows, delete untagged and old SHA-only versions by hand or with a scheduled workflow that keeps the newest N and every version tagged `vX.Y.Z`.
+
+Not run in CI and left to the first real run: the Environments, a merge to `develop`, a manual run, and a deliberately broken image to see the rollback in the summary.
 
 ## Contributing
 

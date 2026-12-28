@@ -227,12 +227,13 @@ jobs:
         # layers stay in the builder, so the push step below only uploads.
         run: |
           set -euo pipefail
-          for name in authz-service demo-app admin-ui; do
+          for name in authz-service demo-app admin-ui keycloak; do
             case "$name" in
-              admin-ui) context=admin-ui ;;
-              *) context=. ;;
+              admin-ui) context=admin-ui; dockerfile=admin-ui/Dockerfile ;;
+              keycloak) context=deploy/keycloak; dockerfile=deploy/keycloak/Dockerfile ;;
+              *) context=.; dockerfile="${name}/Dockerfile" ;;
             esac
-            docker buildx build --platform linux/amd64,linux/arm64 --file "${name}/Dockerfile" \
+            docker buildx build --platform linux/amd64,linux/arm64 --file "$dockerfile" \
               --tag "${REGISTRY_PREFIX}-${name}:${VERSION}" --tag "${REGISTRY_PREFIX}-${name}:${COMMIT}" "$context"
           done
       - name: Create or advance the release branch
@@ -242,19 +243,20 @@ jobs:
       - name: Push the images
         run: |
           set -euo pipefail
-          for name in authz-service demo-app admin-ui; do
+          for name in authz-service demo-app admin-ui keycloak; do
             case "$name" in
-              admin-ui) context=admin-ui ;;
-              *) context=. ;;
+              admin-ui) context=admin-ui; dockerfile=admin-ui/Dockerfile ;;
+              keycloak) context=deploy/keycloak; dockerfile=deploy/keycloak/Dockerfile ;;
+              *) context=.; dockerfile="${name}/Dockerfile" ;;
             esac
-            docker buildx build --platform linux/amd64,linux/arm64 --file "${name}/Dockerfile" --push \
+            docker buildx build --platform linux/amd64,linux/arm64 --file "$dockerfile" --push \
               --tag "${REGISTRY_PREFIX}-${name}:${VERSION}" --tag "${REGISTRY_PREFIX}-${name}:${COMMIT}" "$context"
           done
       - name: Scan the images for known vulnerabilities
         # Informational: the result goes to the run summary and never blocks the release.
         continue-on-error: true
         run: |
-          for name in authz-service admin-ui demo-app; do
+          for name in authz-service admin-ui demo-app keycloak; do
             {
               echo "### auth-service-${name}:${VERSION}"
               echo '```'
@@ -272,6 +274,7 @@ jobs:
           - \`${REGISTRY_PREFIX}-authz-service:${VERSION}\`
           - \`${REGISTRY_PREFIX}-admin-ui:${VERSION}\`
           - \`${REGISTRY_PREFIX}-demo-app:${VERSION}\`
+          - \`${REGISTRY_PREFIX}-keycloak:${VERSION}\`
           "
           # The release creates the tag $TAG on the released commit; no tag exists for a release that did not finish.
           gh release create "$TAG" --target "$COMMIT" --title "$TAG" --generate-notes --notes "$notes"

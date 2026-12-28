@@ -41,6 +41,23 @@
       "optionalClientScopes": ["organization", "address", "phone", "offline_access", "microprofile-jwt"]
     },
     {
+      "clientId": "auth-service-ops",
+      "name": "Public client of the Platform Admin's tools (authorization code with PKCE from the local machine, no password grant)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:*", "http://127.0.0.1:*"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "basic", "email"],
+      "optionalClientScopes": ["organization"]
+    },
+    {
       "clientId": "auth-service-admin-ui",
       "name": "Public client of the admin UI (authorization code with PKCE, no password grant)",
       "enabled": true,
